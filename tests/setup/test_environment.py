@@ -1,3 +1,4 @@
+import json
 from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
@@ -19,6 +20,25 @@ def test_editable_package_and_sdk_imports():
     for name in ("Agent", "APIRuntime", "tool"):
         assert callable(getattr(openminion, name))
     assert callable(import_module("pydantic").BaseModel)
+
+
+@pytest.mark.sdk_offline
+def test_groq_profile_configures_gpt_oss_without_an_inline_key():
+    from openminion.base.config.parser import openminion_config_from_dict
+
+    profile = Path(__file__).resolve().parents[2] / "examples" / "groq.json"
+    config = openminion_config_from_dict(json.loads(profile.read_text(encoding="utf-8")))
+    provider = config.providers.groq
+    agent = config.agents["focuswitness"]
+
+    assert agent.provider == "groq"
+    assert agent.model_connections["groq"]["models"] == ["openai/gpt-oss-120b"]
+    assert provider.model == "openai/gpt-oss-120b"
+    assert provider.base_url == "https://api.groq.com/openai/v1"
+    assert provider.api_key_env == "GROQ_API_KEY"
+    assert not provider.api_key
+    assert not agent.model_connections["groq"]["provider_config_overrides"].get("api_key")
+    assert provider.tool_call_strategy == "native"
 
 
 @pytest.mark.browser

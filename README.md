@@ -33,7 +33,7 @@ uv run --no-sync pytest -q tests/setup
 
 Optional Fish activation uses `source .venv/bin/activate.fish`. Run `deactivate` to leave the environment. Keep `PLAYWRIGHT_BROWSERS_PATH` set in any terminal running browser checks against the project-local browser installation.
 
-The setup tests and CI workflow use a disposable Chromium context and an in-memory page. They require no API key or model. For local model preparation, see the [manual checklist](docs/planning/MANUAL_SETUP.md) and [OpenMinion notes](docs/planning/OPENMINION.md).
+The setup tests and CI workflow use a disposable Chromium context and an in-memory page. They require no API key or model. Live authoring uses Groq GPT-OSS 120B (`openai/gpt-oss-120b`) through the [OpenMinion profile](examples/groq.json). See the [manual checklist](docs/planning/MANUAL_SETUP.md) for `GROQ_API_KEY` setup and the [OpenMinion notes](docs/planning/OPENMINION.md) for validation.
 
 ## Planning and status
 

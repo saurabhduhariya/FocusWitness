@@ -16,7 +16,7 @@ Critical path 0→1→2→3→4→5→6→7→8→9→10→11→12→13.1→15�
 
 | Date (IST workday) | P0 focused hours | Work and measurable checkpoints | Wall-clock allowance / stop rule |
 |---|---:|---|---|
-| Sat Dec 12 | 8 | 0–2. First genuine SDK selection by cumulative 4.5 h; paired browser proof and hard gate at 6 h; schemas/state by 8 h. | Begin model/browser downloads during requirements review after approval. Allow ~1 h additional reserve for supported-host switch. No broader integration on failed A/B. |
+| Sat Dec 12 | 8 | 0–2. First genuine SDK selection by cumulative 4.5 h; paired browser proof and hard gate at 6 h; schemas/state by 8 h. | Begin browser downloads and confirm Groq access during requirements review. Allow ~1 h additional reserve for supported-host switch. No broader integration on failed A/B. |
 | Sun Dec 13 | 9.5 | 3–5. Freeze corpus by 10.5 cumulative h; verified browser/worker + constrained SDK dispatch by 17.5 h. | Run independent fixture checks while reviewing watched output; freeze inputs before prompt work. |
 | Mon Dec 14 | 9.5 | 6–8. Report-to-classification on clean/ambiguous cases and independent positive replay eligibility by 23.5 h; first full paired WITNESSED and detached test by 27 h. | Record first successful raw genuine inference immediately. If file does not distinguish by evening, drop all optional work. |
 | Tue Dec 15 | 7.5 | 9–11. CLI handoff and complete functional MVP by 31.5 h; adverse/containment gates by 34.5 h. Core feature freeze target 18:00 UTC. | ~1 h additional reserve. No new feature after freeze; only planned evaluation, packaging, documentation, correctness fixes. |
@@ -24,7 +24,7 @@ Critical path 0→1→2→3→4→5→6→7→8→9→10→11→12→13.1→15�
 | Thu Dec 17 | 4.5 | 16–17. Documentation complete at 43.5 h, public release and first full demo by 45 h, dual submission by 46 h. | Reserve 2 more focused hours for re-recording, uploads or form issues. Submit as soon as ready before 18:00 UTC. |
 | Fri Dec 18 | reserve only | Check public links, entrant status and organizer instructions. | Use contingency to finish essential verification or submission before actual cutoff if internal target slips. No external response/merge requirements on critical path. |
 
-Earliest **functional product** is the Phase 8 vertical slice; complete user-facing MVP with approved export is Phase 10. Earliest technically **competitive package** is after 13.1 and 15–16 with actual baseline results, SDK findings and clean installation. Earliest **submission-ready** point is 17.1 with public demo and release; a submitted entry requires 17.2. No checkpoint means a prize is likely. Parallelizable wall time includes model download vs bootstrap, browser probes vs reading rule pages, scoring vs note drafting, CI vs recording rehearsal and video upload vs checking form fields. The solo engineer still owns each gate.
+Earliest **functional product** is the Phase 8 vertical slice; complete user-facing MVP with approved export is Phase 10. Earliest technically **competitive package** is after 13.1 and 15–16 with actual baseline results, SDK findings and clean installation. Earliest **submission-ready** point is 17.1 with public demo and release; a submitted entry requires 17.2. No checkpoint means a prize is likely. Parallelizable wall time includes Groq access confirmation vs bootstrap, browser probes vs reading rule pages, scoring vs note drafting, CI vs recording rehearsal and video upload vs checking form fields. The solo engineer still owns each gate.
 
 ## 24. Priorities and scope reduction
 
@@ -50,10 +50,10 @@ L/I = prospective likelihood/impact, H/M/L. “Blocks” refers to a truthful co
 |---|---|---|---|---|---|---|---|
 | R01 | No real SDK install | M/H | wheel/venv preflight | Python 3.11, verified wheel hash | clean supported OS → stop at gate | 1.1 | yes |
 | R02 | Docs and wheel disagree | M/H | signature and schema probe | pin tag + inspect installed source | use verified public API → strict host validation for decoding only | 1.1,5.1,13.1 | if live loop fails |
-| R03 | Provider incompatible | H/H | native tool attempt | quick small synthetic trial | one larger tool model or authorized hosted → stop | 1.2,5.2 | yes |
+| R03 | Provider incompatible | H/H | native tool attempt | quick small synthetic trial | check the Groq adapter and scoped request → stop if the selected model fails | 1.2,5.2 | yes |
 | R04 | Unreliable tool selection | H/H | reorder/wording A cases | fresh tokens, compact observed context | improve schema on dev, change model → fail gate | 1.2,6.2 | yes |
 | R05 | Invalid structured output | H/M | schema/extra-field errors | inline minimal versioned shape | bounded whole-JSON parsing and one retry → inconclusive | 2.1,6.2 | if pervasive |
-| R06 | Small model lacks memory/reasoning capacity | H/H | missing later-page subject | short paged outputs, RAM inventory | compare larger model on same case → one authorized hosted trial | 1.2,13.1 | if no compatible model |
+| R06 | Model misses context or consumes the turn budget | H/H | missing later-page subject | short paged outputs and measured token budget | trim payload and verify Groq usage within the approved limits | 1.2,13.1 | if no compatible model |
 | R07 | Chromium cannot start | M/H | browser startup/B | supported host, matched binary and sandbox | install OS libs/switch host → block | 1.1,1.3 | yes |
 | R08 | Browser dependency conflict | M/H | pip check/CI cold install | exact locks and matching revision | separate export env and repair lock → single supported OS | 1.1,15.1 | yes |
 | R09 | Wrong semantic target | M/H | repeated Edit/reorder/hidden case | exact context + unique resolve | fail closed, clarify → narrow supported roles | 4.2,7.1 | yes if false witness |
@@ -64,8 +64,8 @@ L/I = prospective likelihood/impact, H/M/L. “Blocks” refers to a truthful co
 | R14 | Generated test drifts from internal replay | M/H | detached trace disagreement | trusted shared semantics and paired trials | align compiler and interpreter → inconclusive | 8.1,8.2 | yes |
 | R15 | Page labels steer model beyond scope | M/H | instruction-like label control | untrusted typed observations, bounded broker | reject request/terminate → reviewed static inputs only | 4.1,5.2,11.1 | yes on unauthorized effect |
 | R16 | SDK defaults expose stock tools | M/H | effective provider/dispatch inventory | explicit tools, restrictive isolated profile | disable capability and retest → stop real run if still reachable | 1.2,5.2 | yes |
-| R17 | Model latency consumes week | H/M | cold/warm A timings | wall cap, measure pilot | smaller compatible model, trim observations → predeclare fewer reps | 1.2,12.2 | if demo unavailable |
-| R18 | API cost/quota/access restrictions | M/H | credential/preflight test | local primary, synthetic explicit consent | already approved alternative → omit Portal | 1.1,14.2 | only if all unavailable |
+| R17 | Model latency consumes week | H/M | cold/warm A timings | wall cap, measure pilot | trim observations and verify latency → predeclare fewer reps | 1.2,12.2 | if demo unavailable |
+| R18 | API cost/quota/access restrictions | M/H | credential/preflight test | project key, account quota and explicit synthetic data consent | pause hosted work until access and budget are confirmed | 1.1,14.2 | only if all unavailable |
 | R19 | Agent ties/loses to rule baseline | M/M | paired held-out comparison | fair baseline and dev-only tuning | publish tradeoffs → narrow value claim | 12.1,12.2 | no |
 | R20 | Competitors offer similar outputs | H/M | registry review | demonstrate specific portable artifact and controls | show measured use case → avoid novelty claim | 0.1,16.1 | no |
 | R21 | Upstream acknowledgment delayed | H/L | unacknowledged report | no bonus dependency | publish verified notes → defer PR | 13.2 | no |
@@ -97,7 +97,7 @@ L/I = prospective likelihood/impact, H/M/L. “Blocks” refers to a truthful co
 
 ## 27. Judge card, demo and submission
 
-The following commands are the acceptance target for the implementation. Run from tagged project root. An initial install and model download need network; documented OS package installation may require administrator help. On an approved Ubuntu 24.04 x86-64 host install Git and CPython 3.11 with venv support if absent; Phase 15 must publish the exact successfully tested acquisition method for that image, including interpreter patch version. A judge with another OS can use this supported OS environment. No assumption that host Python has any pip packages. Keep SDK/profile and standalone environments separate.
+The following commands are the acceptance target for the implementation. Run from tagged project root. Initial package/browser installation and live Groq requests need network; documented OS package installation may require administrator help. On an approved Ubuntu 24.04 x86-64 host install Git and CPython 3.11 with venv support if absent; Phase 15 must publish the exact successfully tested acquisition method for that image, including interpreter patch version. A judge with another OS can use this supported OS environment. No assumption that host Python has any pip packages. Keep SDK/profile and standalone environments separate.
 
 **1. Installation**
 
@@ -141,12 +141,12 @@ First command should return 1 with the designated final focus mismatch; second s
 
 **4. Fresh model-backed generation**
 
-Install Ollama via its platform instructions and start its local service; record its exact tested version, model download size, hardware and cold latency. Trial command `ollama pull qwen2.5:3b` applies only if this model passes A. Replace with the exact passing model tag/digest and the verified profile in the release card. For a hosted profile document the preset-specific credential variable and permitted synthetic data. [Ollama tool-calling docs](https://docs.ollama.com/capabilities/tool-calling) · [OpenMinion setup](https://github.com/openminion/openminion/blob/v0.1.26/docs/getting-started.md)
+Use `examples/groq.json` with the served model `openai/gpt-oss-120b`. Load the project key as `GROQ_API_KEY` in the live command's environment, following the [manual checklist](../MANUAL_SETUP.md). Confirm project permission, quota and permitted synthetic data. Record the tested model ID, SDK/profile version, request latency and any provider revision in the release card. [Groq quickstart](https://console.groq.com/docs/quickstart) · [OpenMinion setup](https://github.com/openminion/openminion/blob/v0.1.26/docs/getting-started.md)
 
 ```bash
 openminion setup --list-providers --json
-focuswitness doctor --profile examples/ollama.json --live
-focuswitness author examples/booking.json --profile examples/ollama.json
+focuswitness doctor --profile examples/groq.json --live
+focuswitness author examples/booking.json --profile examples/groq.json
 ```
 
 Confirm the intended subject and dismissal in the CLI. Check new run/session ID, actual completed tool calls, candidate/reference events and regenerated file; choose a new destination before approving export. Rename/reorder a development booking and rerun a paraphrase for a genuinely fresh demonstration.
@@ -154,7 +154,7 @@ Confirm the intended subject and dismissal in the CLI. Check new run/session ID,
 **5. Full benchmark**
 
 ```bash
-focuswitness evaluate --manifest cases/heldout/manifest.json --profile examples/ollama.json --repetitions 3 --seed 17 --out evidence/evaluation/judge
+focuswitness evaluate --manifest cases/heldout/manifest.json --profile examples/groq.json --repetitions 3 --seed 17 --out evidence/evaluation/judge
 focuswitness evaluate --summarize evidence/evaluation/judge
 ```
 
@@ -166,7 +166,7 @@ Use a new output directory for each series and preserve the originally published
 |---|---|---|
 | 0:00–0:25 | Same-looking pages, focus outline on Delta/Edit. Enter then Escape; Alpha gets focus on the candidate. | Visible row name and real physical key sequence |
 | 0:25–0:50 | Paste the clerk's complaint; correct/confirm named subject, dismissal and invoker relation. | Frozen intent and run ID |
-| 0:50–1:40 | Launch real OpenMinion; display actual provider and tool-body records, two same-name controls and the choice attached to observed context. Try prefix, reveal dialog control, revise on actual evidence. | Separate request/start/return receipts, redacted time and model digest |
+| 0:50–1:40 | Launch real OpenMinion; display actual provider and tool-body records, two same-name controls and the choice attached to observed context. Try prefix, reveal dialog control, revise on actual evidence. | Separate request/start/return receipts, redacted time and served model ID |
 | 1:40–2:15 | Independent replay opens and closes the intended dialog in both clean contexts. Compare actual final identities. | Candidate/reference stage rows |
 | 2:15–2:55 | Open human-readable file, approve reviewed path/hash; run unchanged file. Show exact focus assertion red on candidate and green on control; shuffle row order. | Actual pytest summaries, file hash, approved receipt |
 | 2:55–3:20 | Ambiguous row or unreachable dialog produces clarification/inconclusive. | Specific question or failed guard; no witness |

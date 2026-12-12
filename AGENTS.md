@@ -1,8 +1,8 @@
 # FocusWitness contributor instructions
 
-FocusWitness is a Cortensor Hackathon #5 project that turns keyboard accessibility complaints into independently verified, reusable Playwright regression tests. OpenMinion explores the interaction, the human confirms the expectation, and a deterministic browser verifier evaluates it independently. The first contract covers keyboard dismissal and focus return for one same-document modal in explicitly authorized local static builds. Python 3.11, OpenMinion 0.1.26, Playwright Chromium, Pydantic 2, pytest, Ruff and stdlib argparse form the development baseline.
+FocusWitness is a Cortensor Hackathon #5 project that turns keyboard accessibility complaints into independently verified, reusable Playwright regression tests. OpenMinion explores the interaction, the human confirms the expectation, and a deterministic browser verifier evaluates it independently. The first contract covers keyboard dismissal and focus return for one same-document modal in explicitly authorized local static builds. Python 3.11, OpenMinion 0.1.26, Playwright Chromium, Pydantic 2, pytest, Ruff and stdlib argparse form the development baseline. Use Groq GPT-OSS 120B via `examples/groq.json` for authorized synthetic live runs.
 
-The scope excludes arbitrary sites and app builds, logged-in sessions, general accessibility audits, source patches, shell and arbitrary JavaScript tools, hosted infrastructure, and model-generated Python execution.
+The scope excludes arbitrary sites and app builds, logged-in sessions, general accessibility audits, source patches, shell and arbitrary JavaScript tools, self-managed hosted infrastructure, and model-generated Python execution.
 
 ## Before changing files
 

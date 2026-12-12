@@ -4,20 +4,21 @@
     "focuswitness": {
       "default_channel": "console",
       "model_connections": {
-        "ollama": {
+        "groq": {
           "default": true,
-          "display_name": "Ollama",
+          "display_name": "Groq",
           "models": [
-            "qwen2.5:3b"
+            "openai/gpt-oss-120b"
           ],
-          "provider": "ollama",
+          "provider": "groq",
           "provider_config_overrides": {
-            "base_url": "http://127.0.0.1:11434"
+            "api_key_env": "GROQ_API_KEY",
+            "base_url": "https://api.groq.com/openai/v1"
           }
         }
       },
       "name": "focuswitness",
-      "provider": "ollama",
+      "provider": "groq",
       "role": "",
       "system_prompt": "",
       "thinking": ""
@@ -28,9 +29,10 @@
   ],
   "enabled_plugins": [],
   "providers": {
-    "ollama": {
-      "base_url": "http://127.0.0.1:11434",
-      "model": "qwen2.5:3b",
+    "groq": {
+      "api_key_env": "GROQ_API_KEY",
+      "base_url": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b",
       "timeout_seconds": 60,
       "tool_call_strategy": "native"
     }

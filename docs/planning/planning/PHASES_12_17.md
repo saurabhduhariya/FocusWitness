@@ -67,7 +67,7 @@ Detailed tables linked here are normative inputs to these steps. Commands descri
 
 **Success criteria** Scheduled trial ledger reconciles to raw rows plus explicit unrun entries; headline ratios recomputable exactly.
 
-**Verification commands or procedure** focuswitness evaluate --manifest cases/heldout/manifest.json --profile examples/ollama.json --repetitions 3 --seed 17 --out evidence/evaluation/final; focuswitness evaluate --summarize evidence/evaluation/final; python -m pytest -q tests/unit/test_metrics.py
+**Verification commands or procedure** focuswitness evaluate --manifest cases/heldout/manifest.json --profile examples/groq.json --repetitions 3 --seed 17 --out evidence/evaluation/final; focuswitness evaluate --summarize evidence/evaluation/final; python -m pytest -q tests/unit/test_metrics.py
 
 **Expected artifacts** Raw scores, case table, fairness declaration, machine/hardware, report.
 
@@ -125,7 +125,7 @@ Re-run summarize and spot-recompute one positive and one negative row from actua
 
 **Success criteria** Each published claim cites installed version and reproducible evidence; at least one actionable improvement or verified integration guidance.
 
-**Verification commands or procedure** python -m probes.sdk_matrix --profile examples/ollama.json --out evidence/sdk/final; python -m pytest -q tests/integration/test_sdk_probes.py
+**Verification commands or procedure** python -m probes.sdk_matrix --profile examples/groq.json --out evidence/sdk/final; python -m pytest -q tests/integration/test_sdk_probes.py
 
 **Expected artifacts** Probe matrix, actual measurements, both organizer notes.
 
@@ -295,7 +295,7 @@ Repeat release candidate checks for every included change.
 **Implementation instructions**
 
 1. Finalize pyproject package data, console script, release locks with hashes, exact browser revision/OS prerequisites, profile samples and MIT/third-party notices. Keep credentials in provider environment variables, explicitly document local data dir, FOCUSWITNESS_BASE_URL and export interpreter path. Check editable and wheel installation outside repo; package fixtures and template as data.
-2. Follow judge command card from scratch including separate export-only environment and model download/digest, clean SDK storage, fixture server and offline verify. Time installation and note cache requirements.
+2. Follow judge command card from scratch including separate export-only environment, authorized Groq access, exact served model ID, clean SDK storage, fixture server and offline verify. Time installation and note cache requirements.
 
 **Expected behavior** Fresh judge machine can reproduce without global Python packages, personal configs or API keys after installation.
 

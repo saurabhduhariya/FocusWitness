@@ -156,7 +156,7 @@ fixtures/{dev,controls,heldout}/                                        1,3 stat
 cases/{dev,heldout,oracle}/                                             3 manifests, blind inputs, answer key
 tests/{unit,integration,browser,e2e,live,export}/, tests/conftest.py     1–13 scoped test suites
 probes/                                                                1,13 reproducible SDK probes
-examples/{ollama.json,booking.json,recorded-run/}                       1,10,15 sanitized inputs and outputs
+examples/{groq.json,booking.json,recorded-run/}                       1,10,15 sanitized inputs and outputs
 evidence/{feasibility,evaluation,sdk}/                                  1,12–13 reviewed shareable data
 runs/                                                                  ignored, private per-run artifacts
 .github/workflows/ci.yml                                               15 offline checks

@@ -396,7 +396,7 @@ python -m pytest -q tests/integration/test_evidence.py tests/integration/test_pu
 
 **Success criteria** Fresh live CLI output links to complete evidence and verified file, denial produces no project write.
 
-**Verification commands or procedure** focuswitness doctor; focuswitness author examples/booking.json --profile examples/ollama.json; python -m pytest -q tests/e2e/test_cli_author.py; python -m pytest -q -m live_model tests/live/test_author_e2e.py
+**Verification commands or procedure** focuswitness doctor; focuswitness author examples/booking.json --profile examples/groq.json; python -m pytest -q tests/e2e/test_cli_author.py; python -m pytest -q -m live_model tests/live/test_author_e2e.py
 
 **Expected artifacts** Commands, usage help, sample case and real model-backed run.
 

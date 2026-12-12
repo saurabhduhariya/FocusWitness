@@ -100,7 +100,7 @@ Read docs/REQUIREMENTS.md and record the scope review in PROGRESS.md.
 
 **Objective** Retire model-grounding, permissions and browser risks on the actual build host.
 
-**Starting conditions** Dedicated authorized project directory and model access or local download permitted.
+**Starting conditions** Dedicated authorized project directory, a Groq project with GPT-OSS 120B access, and approval for synthetic live requests within the agreed budget.
 
 ### Implementation steps
 
@@ -110,25 +110,25 @@ Read docs/REQUIREMENTS.md and record the scope review in PROGRESS.md.
 
 **Objective** Make a clean reproducible experiment environment.
 
-**Prerequisites** 0.2 and a supported Linux host with CPython 3.11, git, browser libraries and model disk/RAM.
+**Prerequisites** 0.2 and a supported Linux host with CPython 3.11, Git, browser libraries, and an exported Groq project key for the authorized live worker.
 
 **Implementation instructions**
 
-1. Inspect existing contents and git status first. Initialize Git only in the chosen empty project if needed. Create .gitignore, src layout, pyproject.toml (setuptools console entry later), requirements.in; pin openminion==0.1.26, Pydantic 2, Playwright Python with route_web_socket support, pytest. Include setuptools/wheel and a venv-local lock generator (pip-tools).
-2. Use python3.11 -m venv .venv, activate, install pip-tools with pip, resolve a hash lock with pip-compile --allow-unsafe --generate-hashes -o requirements.lock requirements.in. Record bootstrap version, add to release bootstrap instructions; install lock via python -m pip install --require-hashes -r requirements.lock. On supported Linux use python -m playwright install --with-deps chromium with authorized system package installation.
-3. Create private dedicated SDK cwd/data/config and no inherited plugins/credentials. Run openminion setup --list-providers --json, then interactive openminion setup for Ollama. Save sanitized generated profile and effective paths. Start existing Ollama installation/service or follow platform install, ollama pull qwen2.5:3b as first trial. Record version/digest, memory, free disk, CPU/GPU, provider identity and allowed costs. Send one genuine SDK prompt without tools; record provider-side time/model, no secrets.
+1. Inspect the worktree and existing setup. Reuse the `src/` layout, pinned Python version, `pyproject.toml` and `uv.lock`. Confirm OpenMinion 0.1.26, Pydantic 2 and the installed Playwright version with `route_web_socket` support.
+2. Follow the [development setup](../../../README.md) for the isolated editable install with `uv sync --locked`. On supported Linux use `uv run --no-sync playwright install --with-deps chromium` when system dependency installation is authorized. Record the bootstrap versions and browser revision.
+3. Create a private SDK working directory, data root and configuration. Use the sanitized `examples/groq.json` profile and the pinned `openminion setup --list-providers --json` catalog. Pass `GROQ_API_KEY` through an allowlisted environment to the authorized live worker only. Record host resources, exact model ID, profile hash, provider quota and approved cost ceiling. Send one genuine OpenMinion text prompt with an empty tool list using synthetic content. Record served model ID, elapsed time and request/usage data when available. Keep credentials out of configuration, command arguments and logs.
 
 **Expected behavior** Venv imports public symbols; setup presents model; sandboxed Chromium opens/closes a local neutral page.
 
-**Edge cases and failure behavior** Echo, a missing key, absent shared libraries, no user namespaces or out-of-memory are distinct preflight failures.
+**Edge cases and failure behavior** Distinguish echo, missing or invalid credentials, model permission failures, rate limiting, absent browser libraries and missing user namespaces.
 
 **Tests to implement** Create tests/integration/test_preflight.py for imports/signatures, clean config, browser launch and shutdown; verify wheel digest and a real non-echo request.
 
 **Success criteria** One requested model identity and actual response recorded, browser starts, wheel and OS versions pinned.
 
-**Verification commands or procedure** python -m pip check; python -m pytest -q tests/integration/test_preflight.py; openminion setup --list-providers --json. Inspect real provider record separately.
+**Verification commands or procedure** `uv pip check --python .venv/bin/python`, `uv run --no-sync pytest -q tests/integration/test_preflight.py` and isolated `openminion setup --list-providers --json`. Inspect the real provider record separately.
 
-**Expected artifacts** Lock, sanitized profile examples/ollama.json, environment inventory under evidence/feasibility/.
+**Expected artifacts** Lock, sanitized profile examples/groq.json, environment inventory under evidence/feasibility/.
 
 **Failure and recovery** Use a supported host with browser sandbox enabled; retry only after narrowing browser vs SDK vs provider fault.
 
@@ -147,7 +147,7 @@ Read docs/REQUIREMENTS.md and record the scope review in PROGRESS.md.
 
 **Implementation instructions**
 
-1. Create probes/grounding.py, fixtures/dev/probe assets and tests/live/test_grounding.py. Serve one static page with two named rows each containing Edit; use real AX observation, exact role matching, per-load randomized control tokens. Register a READ_ONLY describe_controls through @tool and Agent(tools=[...]); run in disposable profile. Inspect outgoing schema and effective dispatch on synthetic input before enabling model interaction.
+1. Create probes/grounding.py, fixtures/dev/probe assets and tests/live/test_grounding.py. Serve one static page with two named rows each containing Edit; use real AX observation, exact role matching, per-load randomized control tokens. Register a READ_ONLY describe_controls through @tool and Agent(tools=[...]); run in disposable profile. Inspect outgoing schema and effective dispatch on synthetic input before enabling model interaction. Use sequential native function calls on Groq. Validate the terminal proposal in the host and inspect the SDK wire payload for unsupported tool/response-format combinations.
 2. Prompt with report only plus response schema {control_id}; never reveal mapping/index. Run 4 independent attempts: Delta in second row; same report with reordered rows; new pair of names with target changed; different wording mentioning business context. Vary order and token values privately, hold answer key outside worker. Record entered/completed body with ID/result hash, provider exchange metadata and subsequent returned token.
 3. Validate token from this snapshot resolves to requested row; baseline comparison with absent tool yields no valid fresh token. Include denied/unlisted inert capability control. Capture attempted failures before retry.
 
@@ -163,7 +163,7 @@ Read docs/REQUIREMENTS.md and record the scope review in PROGRESS.md.
 
 **Expected artifacts** A receipts, sanitized model settings, all attempted profiles and outcomes.
 
-**Failure and recovery** Inspect actual wire schemas, permissions, bytes received, elapsed time. Try compact output, then one fitting larger local or already authorized hosted model. Only bounded app-side parsing may replace typed decoding. Never substitute a direct-provider loop or hand-picked choice.
+**Failure and recovery** Inspect actual wire schemas, permissions, bytes received, elapsed time. Try compact output and verify the Groq adapter's effective request. Pause if the selected model cannot pass; changing the model or provider requires explicit authorization. Only bounded app-side parsing may replace typed decoding. Never substitute a direct-provider loop or hand-picked choice.
 
 **Definition of done**
 

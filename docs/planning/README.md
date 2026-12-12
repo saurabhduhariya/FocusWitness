@@ -1,6 +1,6 @@
 # Planning index
 
-The planning inputs are preserved byte for byte. The master plan and research files share this directory. The work orders and specifications are nested under `planning/` so their existing relative references resolve.
+Original research files are preserved byte for byte. The active implementation plan and its work orders incorporate the operator's Groq model selection. The master plan and research files share this directory. The work orders and specifications are nested under `planning/` so their existing relative references resolve.
 
 | Read | Contents |
 |---|---|
