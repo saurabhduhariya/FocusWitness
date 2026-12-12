@@ -28,7 +28,7 @@ On Ubuntu 24.04, use `uv run --no-sync playwright install --with-deps chromium` 
 ```fish
 uv run --no-sync ruff check .
 uv run --no-sync ruff format --check .
-uv run --no-sync pytest -q tests/setup
+uv run --no-sync pytest -q tests/integration/test_preflight.py
 ```
 
 Optional Fish activation uses `source .venv/bin/activate.fish`. Run `deactivate` to leave the environment. Keep `PLAYWRIGHT_BROWSERS_PATH` set in any terminal running browser checks against the project-local browser installation.
@@ -39,5 +39,6 @@ The setup tests and CI workflow use a disposable Chromium context and an in-memo
 
 - [Planning index](docs/planning/README.md)
 - [Progress and Phase 1 gate](PROGRESS.md)
+- [Step 1.1 runtime and browser verification](evidence/feasibility/step-1.1.md)
 - [Verified setup report](docs/planning/SETUP_REPORT.md)
 - [Repository instructions](AGENTS.md)

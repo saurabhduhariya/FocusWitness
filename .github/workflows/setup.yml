@@ -47,4 +47,4 @@ jobs:
           EOF
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
-      - run: uv run --no-sync pytest -q tests/setup
+      - run: uv run --no-sync pytest -q tests/integration/test_preflight.py

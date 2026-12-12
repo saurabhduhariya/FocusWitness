@@ -4,8 +4,17 @@ The approved [requirements-to-test matrix](planning/planning/VALIDATION.md#20-re
 
 | Setup check | Test | Purpose |
 |---|---|---|
-| SDK and editable install | `tests/setup/test_environment.py::test_editable_package_and_sdk_imports` | Verify imports, pinned SDK and editable package path without inference |
-| Groq profile | `tests/setup/test_environment.py::test_groq_profile_configures_gpt_oss_without_an_inline_key` | Parse the profile with the pinned SDK and verify the model, adapter settings and credential reference offline |
-| Chromium | `tests/setup/test_environment.py::test_sandboxed_chromium_opens_and_closes_an_in_memory_page` | Start sandboxed Chromium, create a clean context, navigate, observe and release resources |
+| SDK and editable install | `tests/integration/test_preflight.py::test_editable_package_and_sdk_imports` | Verify imports, pinned SDK and editable package path without inference |
+| Groq profile | `tests/integration/test_preflight.py::test_groq_profile_configures_gpt_oss_without_an_inline_key` | Parse the profile with the pinned SDK and verify the model, adapter settings and credential reference offline |
+| Chromium | `tests/integration/test_preflight.py::test_sandboxed_chromium_opens_and_closes_an_in_memory_page` | Start sandboxed Chromium, create a clean context, navigate, observe and release resources |
 
-The [setup report](planning/SETUP_REPORT.md) records each environment result. Phase 1 creates and verifies its own feasibility evidence before later implementation.
+The [Step 1.1 receipt](../evidence/feasibility/step-1.1.md) records the wheel verification and no-tool OpenMinion completion. The [setup report](planning/SETUP_REPORT.md) records the initial environment results.
+
+| Step 1.2 check | Test in `tests/live/test_grounding.py` | Mode |
+|---|---|---|
+| Reordered rows, actual accessible roles and fresh IDs, checked against DOM row headers | `test_snapshot_roles_reorder_and_fresh_tokens` | Sandboxed Chromium |
+| Native read-only observation, result correlation and closure answer preservation | `test_mock_provider_dispatches_only_the_native_observation` | Sandboxed Chromium and mock provider |
+| Registered, unlisted tool cannot execute | `test_mock_unlisted_capability_has_no_effect` | Sandboxed Chromium and mock provider |
+| Reject prose, extra keys and duplicate keys | `test_choice_parser_requires_one_json_token` | Host parser |
+| Correct fresh ID in all four booking cases | `test_live_groq_grounds_edit_by_booking_context` | Sandboxed Chromium and live Groq |
+| Withheld observation yields no valid fresh ID | `test_live_groq_cannot_select_an_unseen_token` | Sandboxed Chromium and live Groq |

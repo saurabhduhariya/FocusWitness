@@ -48,7 +48,7 @@ def main() -> int:
 
     sys.stdout.flush()
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-s", "tests/setup"],
+        [sys.executable, "-m", "pytest", "-q", "-s", "tests/integration/test_preflight.py"],
         cwd=ROOT,
         check=False,
     ).returncode

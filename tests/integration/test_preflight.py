@@ -1,11 +1,12 @@
 import json
 from importlib import import_module
 from importlib.metadata import version
+from inspect import signature
 from pathlib import Path
 from urllib.parse import quote
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import BrowserContext, sync_playwright
 
 
 @pytest.mark.integration
@@ -20,6 +21,14 @@ def test_editable_package_and_sdk_imports():
     for name in ("Agent", "APIRuntime", "tool"):
         assert callable(getattr(openminion, name))
     assert callable(import_module("pydantic").BaseModel)
+    assert {"runtime", "tools", "session_id"} <= signature(openminion.Agent).parameters.keys()
+    assert {"approval_callback", "timeout_seconds"} <= signature(
+        openminion.Agent.run
+    ).parameters.keys()
+    assert {"config_path", "home_root", "data_root"} <= signature(
+        openminion.APIRuntime.from_config_path
+    ).parameters.keys()
+    assert callable(BrowserContext.route_web_socket)
 
 
 @pytest.mark.sdk_offline
@@ -39,6 +48,12 @@ def test_groq_profile_configures_gpt_oss_without_an_inline_key():
     assert not provider.api_key
     assert not agent.model_connections["groq"]["provider_config_overrides"].get("api_key")
     assert provider.tool_call_strategy == "native"
+    assert config.default_agent == "focuswitness"
+    assert config.enabled_plugins == []
+    assert not config.runtime.daemon_auto_start
+    assert not config.runtime.debug_enabled
+    assert not config.runtime.memory_enabled
+    assert not config.runtime.tool_selection.allow_runtime_direct_fallback
 
 
 @pytest.mark.browser
