@@ -1,0 +1,15 @@
+# Planning index
+
+The planning inputs are preserved byte for byte. The master plan and research files share this directory. The work orders and specifications are nested under `planning/` so their existing relative references resolve.
+
+| Read | Contents |
+|---|---|
+| [Independent research report](Cortensor-Hackathon-5-Independent-Research.md) | Project rationale, prior research audit, constraints and source records |
+| [Master implementation plan](IMPLEMENTATION_PLAN.md) | Scope, competition requirements, design priorities and milestone acceptance |
+| [Architecture](planning/ARCHITECTURE.md) and [contracts](planning/CONTRACTS.md) | Runtime boundaries, phase dependencies, data and action constraints, decision tables |
+| [Steps 0–5](planning/PHASES_00_05.md), [6–11](planning/PHASES_06_11.md) and [12–17](planning/PHASES_12_17.md) | Ordered work, tests and individual acceptance gates |
+| [Validation strategy](planning/VALIDATION.md) | Test matrix, independent controls, benchmark and SDK experiments |
+| [Delivery plan](planning/DELIVERY.md) | Schedule, buffers, priorities, risk register, progress and release protocol |
+| [Earlier research](deep-research-report.md) and [strategy input](DoraHacks%202418%20Winning%20Project%20Strategy.txt) | Background material audited by the independent report |
+
+Use the [setup report](SETUP_REPORT.md) for verified results and differences from the baseline. [Manual setup](MANUAL_SETUP.md) tracks operator tasks. [Progress](../../PROGRESS.md) links each step and its verification procedure.

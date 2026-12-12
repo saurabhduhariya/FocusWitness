@@ -1,0 +1,46 @@
+{
+  "default_agent": "focuswitness",
+  "agents": {
+    "focuswitness": {
+      "default_channel": "console",
+      "model_connections": {
+        "ollama": {
+          "default": true,
+          "display_name": "Ollama",
+          "models": [
+            "qwen2.5:3b"
+          ],
+          "provider": "ollama",
+          "provider_config_overrides": {
+            "base_url": "http://127.0.0.1:11434"
+          }
+        }
+      },
+      "name": "focuswitness",
+      "provider": "ollama",
+      "role": "",
+      "system_prompt": "",
+      "thinking": ""
+    }
+  },
+  "enabled_channels": [
+    "console"
+  ],
+  "enabled_plugins": [],
+  "providers": {
+    "ollama": {
+      "base_url": "http://127.0.0.1:11434",
+      "model": "qwen2.5:3b",
+      "timeout_seconds": 60,
+      "tool_call_strategy": "native"
+    }
+  },
+  "runtime": {
+    "daemon_auto_start": false,
+    "debug_enabled": false,
+    "memory_enabled": false,
+    "tool_selection": {
+      "allow_runtime_direct_fallback": false
+    }
+  }
+}

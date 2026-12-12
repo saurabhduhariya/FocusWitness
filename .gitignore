@@ -1,0 +1,52 @@
+# Local Python environments, caches, and build output
+.venv/
+.venv-*/
+venv/
+.uv-python/
+.uv-cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+
+# Private configuration and runtime data
+.env
+.env.*
+!.env.example
+.envrc
+*.local.json
+*.pem
+*.key
+credentials.json
+.openminion/
+.ollama/
+.runtime/
+runs/
+logs/
+*.log
+*.sqlite*
+*.db
+.agent-cache/
+
+# Browser receipts and model weights
+.ms-playwright/
+playwright-report/
+test-results/
+traces/
+*.trace
+trace.zip
+*.gguf
+*.safetensors
+
+# Local tooling
+.agents/
+.aws/
+.codex/
+.DS_Store

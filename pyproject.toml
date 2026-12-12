@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools==80.9.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "focuswitness"
+version = "0.0.0"
+description = "Development foundation for keyboard accessibility regression tests"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "openminion==0.1.26",
+    "playwright==1.66.0",
+    "pydantic>=2,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<10",
+    "ruff>=0.11,<1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = [
+    "docs/planning/Cortensor-Hackathon-5-Independent-Research.md",
+    "docs/planning/deep-research-report.md",
+    "docs/planning/IMPLEMENTATION_PLAN.md",
+    "docs/planning/planning",
+]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = ["--strict-config", "--strict-markers"]
+markers = [
+    "unit: isolated application logic",
+    "integration: integration between installed components",
+    "sdk_offline: SDK check without real provider inference",
+    "browser: requires real sandboxed Chromium",
+    "live_model: invokes a real provider with explicit operator approval",
+    "e2e: complete CLI subprocess checks",
+    "detached: tests of the separate export environment",
+    "recorded: stored proposal with fresh browser replay",
+]

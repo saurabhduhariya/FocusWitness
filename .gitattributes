@@ -1,0 +1,13 @@
+* text=auto
+*.py text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+uv.lock text eol=lf
+
+# Preserve the supplied planning inputs, including their original line endings.
+docs/planning/planning/** -text
+docs/planning/IMPLEMENTATION_PLAN.md -text
+docs/planning/Cortensor-Hackathon-5-Independent-Research.md -text whitespace=-blank-at-eof
+docs/planning/deep-research-report.md -text
+"docs/planning/DoraHacks 2418 Winning Project Strategy.txt" -text whitespace=cr-at-eol,-blank-at-eol
