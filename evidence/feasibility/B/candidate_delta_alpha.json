@@ -1,0 +1,250 @@
+{
+  "schema_version": 1,
+  "build_role": "candidate",
+  "block_open": false,
+  "rows": [
+    "Delta",
+    "Alpha"
+  ],
+  "target_row": "Delta",
+  "repetition": 1,
+  "status": "FOCUS_MISMATCH",
+  "failed_stage": "final",
+  "reason": "wrong-focus",
+  "assertion_site": "probes/focus_pair.py:final_focus_identity",
+  "recorded_at": "2026-12-12T15:48:22.263534Z",
+  "build_sha256": "9aa394d3bc702308d491ce6a1883a4924ec2b02f4b07209d9b5ca5a7342ee83e",
+  "fixture_sha256": "64fc44b2ad0fbbb8a7088f968b81d943e7b0baf8781d260bfbd8ab4a92ff157e",
+  "probe_sha256": "fa4cfcb6e05fec9d7ac563819867ba75a7db046303d1154e5ef650a37abdd3ff",
+  "environment": {
+    "os": "Linux 7.3.8-zen1-1-zen",
+    "python": "3.11.18",
+    "playwright": "1.66.0",
+    "browser_version": "160.0.8195.19",
+    "chromium_sandbox": true
+  },
+  "key_sequence": [
+    "Tab",
+    "Enter",
+    "Escape"
+  ],
+  "invoker_identity": {
+    "role": "button",
+    "name": "Edit",
+    "context": "Delta"
+  },
+  "final_identity": {
+    "role": "button",
+    "name": "Edit",
+    "context": "Alpha"
+  },
+  "final_matches_invoker": false,
+  "stages": [
+    {
+      "stage": "initial",
+      "elapsed_ms": 66,
+      "key": null,
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "body",
+        "name": null,
+        "context": null
+      },
+      "matches_invoker": null,
+      "code": null
+    },
+    {
+      "stage": "navigate",
+      "elapsed_ms": 71,
+      "key": "Tab",
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "matches_invoker": null,
+      "code": null
+    },
+    {
+      "stage": "activate",
+      "elapsed_ms": 73,
+      "key": "Enter",
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "matches_invoker": true,
+      "code": null
+    },
+    {
+      "stage": "open",
+      "elapsed_ms": 89,
+      "key": null,
+      "dialog_visible": true,
+      "dialog_name": "Edit booking",
+      "dialog_subject": "Delta",
+      "focus_inside_dialog": true,
+      "active_identity": {
+        "role": "button",
+        "name": "Cancel",
+        "context": "Edit booking"
+      },
+      "matches_invoker": false,
+      "code": null
+    },
+    {
+      "stage": "dismiss",
+      "elapsed_ms": 90,
+      "key": "Escape",
+      "dialog_visible": true,
+      "dialog_name": "Edit booking",
+      "dialog_subject": "Delta",
+      "focus_inside_dialog": true,
+      "active_identity": {
+        "role": "button",
+        "name": "Cancel",
+        "context": "Edit booking"
+      },
+      "matches_invoker": false,
+      "code": null
+    },
+    {
+      "stage": "closed",
+      "elapsed_ms": 92,
+      "key": null,
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "matches_invoker": true,
+      "code": null
+    },
+    {
+      "stage": "final",
+      "elapsed_ms": 321,
+      "key": null,
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": false,
+      "code": null
+    }
+  ],
+  "settle_samples": [
+    {
+      "elapsed_ms": 0,
+      "dialog_visible": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "matches_invoker": true
+    },
+    {
+      "elapsed_ms": 25,
+      "dialog_visible": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": false
+    },
+    {
+      "elapsed_ms": 50,
+      "dialog_visible": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": false
+    },
+    {
+      "elapsed_ms": 75,
+      "dialog_visible": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": false
+    },
+    {
+      "elapsed_ms": 100,
+      "dialog_visible": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": false
+    },
+    {
+      "elapsed_ms": 125,
+      "dialog_visible": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": false
+    },
+    {
+      "elapsed_ms": 150,
+      "dialog_visible": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": false
+    },
+    {
+      "elapsed_ms": 175,
+      "dialog_visible": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": false
+    },
+    {
+      "elapsed_ms": 200,
+      "dialog_visible": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": false
+    }
+  ],
+  "page_errors": [],
+  "blocked_requests": []
+}

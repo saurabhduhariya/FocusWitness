@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "discriminates": true,
+  "pre_final_stages_match": true,
+  "stage_diffs": [],
+  "candidate_status": "FOCUS_MISMATCH",
+  "reference_status": "PASS",
+  "candidate_final": {
+    "role": "button",
+    "name": "Edit",
+    "context": "Alpha"
+  },
+  "reference_final": {
+    "role": "button",
+    "name": "Edit",
+    "context": "Delta"
+  },
+  "candidate_build_sha256": "64fc44b2ad0fbbb8a7088f968b81d943e7b0baf8781d260bfbd8ab4a92ff157e",
+  "reference_build_sha256": "3084e88b664427ab5d0719d12cf8d6d747b1d62610e02d50c2ebe7ce18b387a9"
+}

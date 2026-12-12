@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "build_role": "candidate",
+  "block_open": true,
+  "rows": [
+    "Alpha",
+    "Delta"
+  ],
+  "target_row": "Delta",
+  "repetition": 1,
+  "status": "UNREACHED",
+  "failed_stage": "open",
+  "reason": "dialog-not-open",
+  "assertion_site": "probes/focus_pair.py:open_dialog_visible",
+  "recorded_at": "2026-12-12T15:48:22.958489Z",
+  "build_sha256": "a80e1b7e99572f97cfb3f4100729e4c7a6eee989648d7b2f004424cc6d915592",
+  "fixture_sha256": "64fc44b2ad0fbbb8a7088f968b81d943e7b0baf8781d260bfbd8ab4a92ff157e",
+  "probe_sha256": "fa4cfcb6e05fec9d7ac563819867ba75a7db046303d1154e5ef650a37abdd3ff",
+  "environment": {
+    "os": "Linux 7.3.8-zen1-1-zen",
+    "python": "3.11.18",
+    "playwright": "1.66.0",
+    "browser_version": "160.0.8195.19",
+    "chromium_sandbox": true
+  },
+  "key_sequence": [
+    "Tab",
+    "Tab",
+    "Enter"
+  ],
+  "invoker_identity": {
+    "role": "button",
+    "name": "Edit",
+    "context": "Delta"
+  },
+  "final_identity": null,
+  "final_matches_invoker": null,
+  "stages": [
+    {
+      "stage": "initial",
+      "elapsed_ms": 60,
+      "key": null,
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "body",
+        "name": null,
+        "context": null
+      },
+      "matches_invoker": null,
+      "code": null
+    },
+    {
+      "stage": "navigate",
+      "elapsed_ms": 64,
+      "key": "Tab",
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "matches_invoker": null,
+      "code": null
+    },
+    {
+      "stage": "navigate",
+      "elapsed_ms": 68,
+      "key": "Tab",
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "matches_invoker": null,
+      "code": null
+    },
+    {
+      "stage": "activate",
+      "elapsed_ms": 70,
+      "key": "Enter",
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "matches_invoker": true,
+      "code": null
+    },
+    {
+      "stage": "open",
+      "elapsed_ms": 2074,
+      "key": null,
+      "dialog_visible": false,
+      "dialog_name": null,
+      "dialog_subject": null,
+      "focus_inside_dialog": false,
+      "active_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "matches_invoker": true,
+      "code": "dialog-not-open"
+    }
+  ],
+  "settle_samples": [],
+  "page_errors": [],
+  "blocked_requests": []
+}

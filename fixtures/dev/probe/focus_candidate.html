@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Booking controls</title>
+  <style>
+    button:focus,
+    button:focus-visible {
+      outline: 3px solid #0b57d0;
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Bookings</h1>
+  <table aria-label="Bookings">
+    <tbody>
+      <tr><th scope="row">Alpha</th><td><button type="button">Edit</button></td></tr>
+      <tr><th scope="row">Delta</th><td><button type="button">Edit</button></td></tr>
+    </tbody>
+  </table>
+  <dialog aria-labelledby="dialog-title">
+    <h2 id="dialog-title">Edit booking</h2>
+    <h3 id="dialog-subject"></h3>
+    <button type="button" id="cancel-btn">Cancel</button>
+  </dialog>
+  <script>
+    (() => {
+      const table = document.querySelector('table[aria-label="Bookings"]');
+      const dialog = document.querySelector('dialog[aria-labelledby="dialog-title"]');
+      const subject = document.getElementById('dialog-subject');
+      const cancelBtn = document.getElementById('cancel-btn');
+      let invokerButton = null;
+
+      function findRowButton(rowName) {
+        const rows = table.querySelectorAll('tbody tr');
+        for (const row of rows) {
+          const header = row.querySelector('th[scope="row"]');
+          if (header && header.textContent.trim() === rowName) {
+            return row.querySelector('td button');
+          }
+        }
+        return null;
+      }
+
+      for (const row of table.querySelectorAll('tbody tr')) {
+        const header = row.querySelector('th[scope="row"]');
+        const button = row.querySelector('td button');
+        if (!header || !button) {
+          continue;
+        }
+        button.addEventListener('click', () => {
+          invokerButton = button;
+          subject.textContent = header.textContent.trim();
+          dialog.showModal();
+          cancelBtn.focus();
+        });
+      }
+
+      cancelBtn.addEventListener('click', () => {
+        dialog.close();
+      });
+
+      dialog.addEventListener('cancel', (event) => {
+        event.preventDefault();
+        dialog.close();
+      });
+
+      dialog.addEventListener('close', () => {
+        const target = findRowButton('Alpha');
+        if (target && target.isConnected) {
+          target.focus();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
