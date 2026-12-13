@@ -7,6 +7,7 @@ import hashlib
 import json
 import platform
 import re
+import sys
 import time
 from datetime import datetime, timezone
 from importlib.metadata import version
@@ -1374,15 +1375,14 @@ def write_evidence(output_dir: Path = EVIDENCE_DIR) -> dict[str, Path]:
         finally:
             browser.close()
 
-    comparison_alpha_delta = compare_traces(candidate_alpha_delta, reference_alpha_delta)
-
     artifacts: dict[str, dict[str, Any]] = {
         "candidate_alpha_delta.json": candidate_alpha_delta,
         "reference_alpha_delta.json": reference_alpha_delta,
         "candidate_delta_alpha.json": candidate_delta_alpha,
         "reference_delta_alpha.json": reference_delta_alpha,
         "blocked_open.json": blocked_open,
-        "comparison_alpha_delta.json": comparison_alpha_delta,
+        "comparison_alpha_delta.json": compare_traces(candidate_alpha_delta, reference_alpha_delta),
+        "comparison_delta_alpha.json": compare_traces(candidate_delta_alpha, reference_delta_alpha),
     }
     written: dict[str, Path] = {}
     for filename, payload in artifacts.items():
@@ -1406,6 +1406,26 @@ def main(argv: list[str] | None = None) -> int:
         written = write_evidence()
         for name, path in written.items():
             print(f"WROTE {name}: {path}")
+        for order in ("alpha_delta", "delta_alpha"):
+            comparison = json.loads(written[f"comparison_{order}.json"].read_text(encoding="utf-8"))
+            if (
+                not comparison["discriminates"]
+                or comparison["candidate_final"]
+                != {"role": "button", "name": "Edit", "context": "Alpha"}
+                or comparison["reference_final"]
+                != {"role": "button", "name": "Edit", "context": "Delta"}
+            ):
+                print(f"Step 1.3 focus differential failed for {order}.", file=sys.stderr)
+                return 1
+        blocked = json.loads(written["blocked_open.json"].read_text(encoding="utf-8"))
+        if (
+            (blocked["status"], blocked["failed_stage"], blocked["reason"])
+            != ("UNREACHED", "open", "dialog-not-open")
+            or blocked["page_errors"]
+            or blocked["blocked_requests"]
+        ):
+            print("Step 1.3 blocked-open control failed.", file=sys.stderr)
+            return 1
         return 0
     parser.print_help()
     return 0

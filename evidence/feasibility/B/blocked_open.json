@@ -12,10 +12,10 @@
   "failed_stage": "open",
   "reason": "dialog-not-open",
   "assertion_site": "probes/focus_pair.py:open_dialog_visible",
-  "recorded_at": "2026-12-12T15:48:22.958489Z",
+  "recorded_at": "2026-12-13T08:41:06.788503Z",
   "build_sha256": "a80e1b7e99572f97cfb3f4100729e4c7a6eee989648d7b2f004424cc6d915592",
   "fixture_sha256": "64fc44b2ad0fbbb8a7088f968b81d943e7b0baf8781d260bfbd8ab4a92ff157e",
-  "probe_sha256": "fa4cfcb6e05fec9d7ac563819867ba75a7db046303d1154e5ef650a37abdd3ff",
+  "probe_sha256": "01d8245bdac79dc8c6522df761ab90b26fc22537f88ac2a5b2d66c4940e62d6f",
   "environment": {
     "os": "Linux 7.3.8-zen1-1-zen",
     "python": "3.11.18",
@@ -38,7 +38,7 @@
   "stages": [
     {
       "stage": "initial",
-      "elapsed_ms": 60,
+      "elapsed_ms": 153,
       "key": null,
       "dialog_visible": false,
       "dialog_name": null,
@@ -54,7 +54,7 @@
     },
     {
       "stage": "navigate",
-      "elapsed_ms": 64,
+      "elapsed_ms": 167,
       "key": "Tab",
       "dialog_visible": false,
       "dialog_name": null,
@@ -70,7 +70,7 @@
     },
     {
       "stage": "navigate",
-      "elapsed_ms": 68,
+      "elapsed_ms": 176,
       "key": "Tab",
       "dialog_visible": false,
       "dialog_name": null,
@@ -86,7 +86,7 @@
     },
     {
       "stage": "activate",
-      "elapsed_ms": 70,
+      "elapsed_ms": 184,
       "key": "Enter",
       "dialog_visible": false,
       "dialog_name": null,
@@ -102,7 +102,7 @@
     },
     {
       "stage": "open",
-      "elapsed_ms": 2074,
+      "elapsed_ms": 2206,
       "key": null,
       "dialog_visible": false,
       "dialog_name": null,

@@ -12,10 +12,10 @@
   "failed_stage": "final",
   "reason": "wrong-focus",
   "assertion_site": "probes/focus_pair.py:final_focus_identity",
-  "recorded_at": "2026-12-12T15:48:22.263534Z",
+  "recorded_at": "2026-12-13T08:41:05.619162Z",
   "build_sha256": "9aa394d3bc702308d491ce6a1883a4924ec2b02f4b07209d9b5ca5a7342ee83e",
   "fixture_sha256": "64fc44b2ad0fbbb8a7088f968b81d943e7b0baf8781d260bfbd8ab4a92ff157e",
-  "probe_sha256": "fa4cfcb6e05fec9d7ac563819867ba75a7db046303d1154e5ef650a37abdd3ff",
+  "probe_sha256": "01d8245bdac79dc8c6522df761ab90b26fc22537f88ac2a5b2d66c4940e62d6f",
   "environment": {
     "os": "Linux 7.3.8-zen1-1-zen",
     "python": "3.11.18",
@@ -42,7 +42,7 @@
   "stages": [
     {
       "stage": "initial",
-      "elapsed_ms": 66,
+      "elapsed_ms": 149,
       "key": null,
       "dialog_visible": false,
       "dialog_name": null,
@@ -58,7 +58,7 @@
     },
     {
       "stage": "navigate",
-      "elapsed_ms": 71,
+      "elapsed_ms": 163,
       "key": "Tab",
       "dialog_visible": false,
       "dialog_name": null,
@@ -74,7 +74,7 @@
     },
     {
       "stage": "activate",
-      "elapsed_ms": 73,
+      "elapsed_ms": 170,
       "key": "Enter",
       "dialog_visible": false,
       "dialog_name": null,
@@ -90,7 +90,7 @@
     },
     {
       "stage": "open",
-      "elapsed_ms": 89,
+      "elapsed_ms": 222,
       "key": null,
       "dialog_visible": true,
       "dialog_name": "Edit booking",
@@ -106,7 +106,7 @@
     },
     {
       "stage": "dismiss",
-      "elapsed_ms": 90,
+      "elapsed_ms": 224,
       "key": "Escape",
       "dialog_visible": true,
       "dialog_name": "Edit booking",
@@ -122,7 +122,7 @@
     },
     {
       "stage": "closed",
-      "elapsed_ms": 92,
+      "elapsed_ms": 233,
       "key": null,
       "dialog_visible": false,
       "dialog_name": null,
@@ -131,14 +131,14 @@
       "active_identity": {
         "role": "button",
         "name": "Edit",
-        "context": "Delta"
+        "context": "Alpha"
       },
-      "matches_invoker": true,
+      "matches_invoker": false,
       "code": null
     },
     {
       "stage": "final",
-      "elapsed_ms": 321,
+      "elapsed_ms": 509,
       "key": null,
       "dialog_visible": false,
       "dialog_name": null,
@@ -160,9 +160,9 @@
       "active_identity": {
         "role": "button",
         "name": "Edit",
-        "context": "Delta"
+        "context": "Alpha"
       },
-      "matches_invoker": true
+      "matches_invoker": false
     },
     {
       "elapsed_ms": 25,

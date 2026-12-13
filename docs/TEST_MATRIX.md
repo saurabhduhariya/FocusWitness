@@ -26,3 +26,4 @@ The [Step 1.1 receipt](../evidence/feasibility/step-1.1.md) records the wheel ve
 | 3x repeated pair differential under row reordering (`("Delta", "Alpha")`, fewer Tabs) | `test_pair_differential_under_row_reordering` | Sandboxed Chromium |
 | Blocked-open negative control rejected at `open` (`UNREACHED`/`dialog-not-open`) | `test_blocked_open_negative_control_rejected_at_open` | Sandboxed Chromium |
 | Round-tripped trace JSON stage-by-stage and identity comparison | `test_trace_json_comparison_by_stage_and_identity` | Sandboxed Chromium |
+| Evidence command returns exit code 1 for either failed row order or the failed blocked-open control | `test_evidence_command_exit_status` | Simulated command artifacts |

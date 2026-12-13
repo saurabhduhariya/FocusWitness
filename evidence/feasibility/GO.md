@@ -18,7 +18,7 @@ Updated December 13, 2026 (IST).
 | Browser isolation | Fresh disposable `BrowserContext` per `run_probe` (`1280x800`, `en-US`, `UTC`, `reduced_motion="reduce"`, `service_workers="block"`, WebSockets closed, only `GET http://focuswitness.test/bookings` fulfilled) |
 | Assertion site (focus) | `probes/focus_pair.py:final_focus_identity` |
 | Assertion site (blocked open) | `probes/focus_pair.py:open_dialog_visible` |
-| `probes/focus_pair.py` SHA-256 | `fa4cfcb6e05fec9d7ac563819867ba75a7db046303d1154e5ef650a37abdd3ff` |
+| `probes/focus_pair.py` SHA-256 | `01d8245bdac79dc8c6522df761ab90b26fc22537f88ac2a5b2d66c4940e62d6f` |
 | `fixtures/dev/probe/focus_candidate.html` SHA-256 | `64fc44b2ad0fbbb8a7088f968b81d943e7b0baf8781d260bfbd8ab4a92ff157e` |
 | `fixtures/dev/probe/focus_reference.html` SHA-256 | `3084e88b664427ab5d0719d12cf8d6d747b1d62610e02d50c2ebe7ce18b387a9` |
 | Candidate `("Delta", "Alpha")` build SHA-256 | `9aa394d3bc702308d491ce6a1883a4924ec2b02f4b07209d9b5ca5a7342ee83e` |
@@ -41,15 +41,29 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright" .venv/bin/python -m probes.focus_
 | `reference_delta_alpha.json` | Reference (reordered) | `["Delta", "Alpha"]` | `["Tab", "Enter", "Escape"]` | `PASS` / `null` / `focus-restored` | `Delta/Edit` -> `Delta/Edit` (`final_matches_invoker: true`) |
 | `blocked_open.json` | Candidate (`block_open=True`) | `["Alpha", "Delta"]` | `["Tab", "Tab", "Enter"]` | `UNREACHED` / `open` / `dialog-not-open` | `Delta/Edit` -> `null` (`final_matches_invoker: null`) |
 | `comparison_alpha_delta.json` | Pair comparison (`("Alpha", "Delta")`) | `["Alpha", "Delta"]` | Identical | `discriminates: true`, `pre_final_stages_match: true`, `stage_diffs: []` | `Alpha/Edit` vs `Delta/Edit` |
+| `comparison_delta_alpha.json` | Pair comparison (`("Delta", "Alpha")`) | `["Delta", "Alpha"]` | Identical | `discriminates: true`, `pre_final_stages_match: true`, `stage_diffs: []` | `Alpha/Edit` vs `Delta/Edit` |
 
 ## Stage-by-stage trace comparison & settle behavior
 
 - Across both `("Alpha", "Delta")` and `("Delta", "Alpha")`, `candidate` and `reference` traces match identically through `initial`, `navigate`, `activate`, `open` (`dialog_visible=true`, `dialog_name="Edit booking"`, `dialog_subject="Delta"`, `focus_inside_dialog=true`, `active_identity={"role": "button", "name": "Cancel", "context": "Edit booking"}`), and `dismiss`, and both satisfy all `closed` lifecycle invariants (`dialog_visible=false`, `dialog_name=null`, `dialog_subject=null`, `focus_inside_dialog=false`) with `page_errors=[]` and `blocked_requests=[]`.
-- In `candidate_delta_alpha.json`, native `<dialog>.close()` briefly restored focus to `Delta/Edit` at `settle_samples[0]` (`0 ms`) before the `close` listener moved focus to `Alpha/Edit` by `25 ms`, remaining identical across `25..200 ms` (`175 ms >= 100 ms` stable tail). Measuring after the 200 ms settle window (`25 ms` intervals) cleanly resolved the post-close destination without false positives.
+- An earlier capture observed a brief return to `Delta/Edit` before the candidate close listener moved focus to `Alpha/Edit`. The December 13 reordered capture observed `Alpha/Edit` from the first sample through 200 ms. Both captures meet the 100 ms stable-tail criterion.
 - Under row reordering (`("Delta", "Alpha")`), `Tab` count dropped from 2 to 1 while `invoker_identity` remained `Delta/Edit`, reference still restored `Delta/Edit` (`PASS`), and candidate still diverted focus to `Alpha/Edit` (`FOCUS_MISMATCH`).
 - Under `block_open=True`, `Tab` reached `Delta/Edit` and `Enter` was pressed, then `open` failed after `STAGE_WAIT_MS` (`2000 ms`) with `status="UNREACHED"`, `failed_stage="open"`, `reason="dialog-not-open"`, `final_identity=null`, and `final_matches_invoker=null`, and `compare_traces` returned `discriminates=false` without raising.
 
 ## Verification runs & 3x repetitions
+
+The December 13 review found that the evidence command previously exited 0 even if its traces failed. It now writes the comparisons for both row orders and exits 1 if either pair fails the expected focus differential or if the blocked-open control fails. The command preserves the traces for diagnosis. The fixture source is unchanged. The live Step 1.2 receipts remain the provider evidence.
+
+The review used a fresh environment from `uv sync --locked --offline`. It took approximately 0.1 hours of elapsed work. With the project-local Playwright browser and plugin autoload disabled, the review produced these results.
+
+| Review command | Mode | Exit code | Result |
+|---|---|---:|---|
+| `python -m probes.focus_pair --write-evidence` | Sandboxed Chromium | 0 | Seven JSON artifacts. Both row orders discriminate. The blocked-open case stops at `open`. |
+| `python -m pytest -q tests/browser/test_probe_pair.py` | Sandboxed Chromium and simulated command artifacts | 0 | 10 passed in 15.65 s |
+| `python -m pytest -q -m 'not live_model'` | Offline including sandboxed Chromium | 0 | 19 passed, 5 deselected in 32.03 s |
+| `ruff check .`, `ruff format --check .`, `git diff --check` | Static checks | 0 | Passed |
+
+The receipt audit matched the browser traces to the probe and rendered fixture hashes, recomputed both comparisons, and checked the five previously recorded live Groq results. The following table records the original December 12 Experiment B run.
 
 | Command | Mode | Exit code | Result |
 |---|---|---|---|

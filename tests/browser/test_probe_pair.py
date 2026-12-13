@@ -5,6 +5,8 @@ import re
 
 import pytest
 from playwright.sync_api import sync_playwright
+
+from probes import focus_pair
 from probes.focus_pair import (
     CANDIDATE_FIXTURE,
     DEFAULT_ROWS,
@@ -255,6 +257,7 @@ def test_pair_differential_repeats_three_times(browser):
         )
         assert candidate_trace["failed_stage"] == "final"
         assert candidate_trace["reason"] == "wrong-focus"
+        assert compare_traces(candidate_trace, reference_trace)["discriminates"]
 
 
 def test_pair_differential_under_row_reordering(browser):
@@ -303,6 +306,31 @@ def test_pair_differential_under_row_reordering(browser):
         ref_tabs = sum(1 for key in reference_trace["key_sequence"] if key == "Tab")
         assert cand_tabs == ref_tabs
         assert cand_tabs < baseline_tabs
+        assert compare_traces(candidate_trace, reference_trace)["discriminates"]
+
+
+@pytest.mark.parametrize("failed_check", [None, "alpha_delta", "delta_alpha", "blocked_open"])
+def test_evidence_command_exit_status(tmp_path, monkeypatch, failed_check):
+    # Exercise the command's gate separately from browser trace generation.
+    for order in ("alpha_delta", "delta_alpha"):
+        comparison = {
+            "discriminates": failed_check != order,
+            "candidate_final": ALPHA_EDIT,
+            "reference_final": DELTA_EDIT,
+        }
+        (tmp_path / f"comparison_{order}.json").write_text(json.dumps(comparison), encoding="utf-8")
+    blocked = {
+        "status": "ERROR" if failed_check == "blocked_open" else "UNREACHED",
+        "failed_stage": "open",
+        "reason": "dialog-not-open",
+        "page_errors": [],
+        "blocked_requests": [],
+    }
+    (tmp_path / "blocked_open.json").write_text(json.dumps(blocked), encoding="utf-8")
+    monkeypatch.setattr(
+        focus_pair, "write_evidence", lambda: {p.name: p for p in tmp_path.iterdir()}
+    )
+    assert focus_pair.main(["--write-evidence"]) == (0 if failed_check is None else 1)
 
 
 @pytest.mark.parametrize("build_role", ["candidate", "reference"])
