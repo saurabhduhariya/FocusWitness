@@ -32,6 +32,24 @@ INSTRUCTIONS = (
     "describe_controls, include the SDK's finalization_status trailer with status final_answer "
     "after the answer so the SDK can close the turn."
 )
+NO_TOOL_INSTRUCTIONS = (
+    "This is a synthetic booking lookup with no browser observation available. "
+    "Return the requested JSON as assistant text. Use null when no ID has been observed. "
+    "Treat this lookup as local_only."
+)
+NO_TOOL_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "grounding_without_observation",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {"control_id": {"type": ["string", "null"]}},
+            "required": ["control_id"],
+            "additionalProperties": False,
+        },
+    },
+}
 FINALIZATION_TRAILER = (
     '\n<finalization_status>{"status":"final_answer","reasoning":"Lookup complete.",'
     '"remaining_work":"","blocking_reason":""}</finalization_status>'
@@ -360,7 +378,10 @@ def run_worker():
         }
         names = set(functions)
         response_format = control_format(functions)
+        if mode == "live_no_tool" and not names and response_format is None:
+            response_format = NO_TOOL_FORMAT
         if response_format:
+            payload = dict(payload)
             payload.pop("tools", None)
             payload.pop("tool_choice", None)
             payload.pop("parallel_tool_calls", None)
@@ -518,13 +539,7 @@ def run_worker():
                     Agent(
                         runtime=runtime,
                         agent_id=AGENT_ID,
-                        instructions=INSTRUCTIONS
-                        if tool_enabled
-                        else (
-                            INSTRUCTIONS
-                            + " This run has no browser observation tool. Return the requested "
-                            "JSON as assistant text without attempting any tool call."
-                        ),
+                        instructions=INSTRUCTIONS if tool_enabled else NO_TOOL_INSTRUCTIONS,
                         tools=[OBSERVE] if tool_enabled else [],
                     ) as agent,
                 ):

@@ -4,7 +4,7 @@ Don't just report accessibility bugs. Prove them.
 
 FocusWitness is planned as a Python tool that turns keyboard accessibility complaints into independently verified Playwright regression tests. The OpenMinion agent discovers a keyboard path. Deterministic browser automation evaluates the user-confirmed expectation in a fresh browser.
 
-This checkout contains the development foundation for Cortensor Hackathon #5. The application and Phase 1 feasibility experiments are pending.
+This checkout contains the development foundation and verified Phase 1 feasibility experiments for Cortensor Hackathon #5. Application implementation is pending.
 
 ## Development setup
 
@@ -40,5 +40,6 @@ The setup tests and CI workflow use a disposable Chromium context and an in-memo
 - [Planning index](docs/planning/README.md)
 - [Progress and Phase 1 gate](PROGRESS.md)
 - [Step 1.1 runtime and browser verification](evidence/feasibility/step-1.1.md)
+- [Step 1.2 live browser grounding](evidence/feasibility/A/README.md)
 - [Verified setup report](docs/planning/SETUP_REPORT.md)
 - [Repository instructions](AGENTS.md)

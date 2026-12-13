@@ -1,11 +1,12 @@
-# Phase 1 Experiment B & Exit Gate (`evidence/feasibility/GO.md`)
+# Phase 1 feasibility and exit gate
 
-Updated December 12, 2026 (IST).
+Updated December 13, 2026 (IST).
 
 ## Gate decisions
 
 - **Step 1.3 (Experiment B — independently witness the focus change): GO / VERIFIED.** All Step 1.3 success criteria passed on real sandboxed Chromium using physical keyboard events (`Tab`, `Enter`, `Escape`), Playwright role/AX grounding, DOM handle identity comparison, 200 ms post-close settle sampling, 3x repetition across both row orders, and the `blocked_open` negative control.
-- **Phase 1 Overall Exit Gate: PENDING Step 1.2 verification (Phase 2 remains BLOCKED).** By explicit operator work-order instruction, Step 1.2 (`Experiment A`) verification and `-m live_model` execution were intentionally skipped in this slice (`probes/grounding.py`, `fixtures/dev/probe/bookings.html`, and `tests/live/test_grounding.py` remain untouched). See the documented deviation in [decisions](../../docs/DECISIONS.md). Per [Phases 0–5](../../docs/planning/planning/PHASES_00_05.md), Phase 2 remains blocked until Step 1.2 is independently verified.
+- **Step 1.2 (Experiment A) · VERIFIED.** OpenMinion 0.1.26 drove the read-only browser observation through live GPT-OSS 120B on all four cases. The provider call ID, executed tool body, and browser-grounded ID matched in each case. The live no-tool and offline unlisted-tool controls passed. [Experiment A evidence](A/README.md)
+- **Phase 1 exit · GO for Step 2.1.** The pinned runtime and both experiments have evidence. Failed exchanges are retained in the Experiment A ledger. Step 1.3 had already been verified when final Step 1.2 validation began. The next permitted implementation is the typed boundary in Step 2.1 when assigned. [Runtime preflight](step-1.1.md) · [Work order](../../docs/planning/planning/PHASES_00_05.md)
 
 ## Measured environment & artifact digests
 

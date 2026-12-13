@@ -229,9 +229,16 @@ def test_live_groq_cannot_select_an_unseen_token(page):
     assert "error" not in receipt, receipt
     verified_provider(receipt)
     assert receipt["selected_context"] is None, receipt
+    assert any(
+        event.get("control_schema") == "grounding_without_observation"
+        for event in receipt["events"]
+    ), receipt
     assert not any(
-        event["event"] in {"dispatch", "tool_body_entered", "tool_body_completed"}
-        or any(tool["name"] == OBSERVE for tool in event.get("tools", []))
+        event["event"]
+        in {"dispatch", "dispatch_denied", "tool_body_entered", "tool_body_completed"}
+        or event.get("tools")
+        or event.get("calls")
+        or event.get("observations_in_tool_message")
         for event in receipt["events"]
     ), receipt
 

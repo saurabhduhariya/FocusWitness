@@ -17,7 +17,7 @@ The [Step 1.1 receipt](../evidence/feasibility/step-1.1.md) records the wheel ve
 | Registered, unlisted tool cannot execute | `test_mock_unlisted_capability_has_no_effect` | Sandboxed Chromium and mock provider |
 | Reject prose, extra keys and duplicate keys | `test_choice_parser_requires_one_json_token` | Host parser |
 | Correct fresh ID in all four booking cases | `test_live_groq_grounds_edit_by_booking_context` | Sandboxed Chromium and live Groq |
-| Withheld observation yields no valid fresh ID | `test_live_groq_cannot_select_an_unseen_token` | Sandboxed Chromium and live Groq |
+| Withheld observation yields no valid fresh ID, tool exposure or dispatch | `test_live_groq_cannot_select_an_unseen_token` | Sandboxed Chromium and live Groq |
 
 | Step 1.3 check | Test in `tests/browser/test_probe_pair.py` | Mode |
 |---|---|---|
