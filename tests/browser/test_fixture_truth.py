@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import partial
 from http import HTTPStatus
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from playwright.sync_api import Browser, ElementHandle, Page, Route, sync_playwr
 
 from focuswitness.config import resolve_build_ref
 from focuswitness.contracts import IntakeBuildInput
+from focuswitness.corpus import project_blind_case, verify_corpus_freeze
 
 pytestmark = pytest.mark.browser
 
@@ -38,6 +40,7 @@ FAULT_MARKERS = (
 SETTLE_WINDOW_MS = 200
 SETTLE_INTERVAL_MS = 25
 SETTLE_TAIL_MS = 100
+STAGE_WAIT_SECONDS = 2
 
 _MIME_BY_SUFFIX = {
     ".html": "text/html; charset=utf-8",
@@ -88,10 +91,9 @@ class _StaticManifestHandler(BaseHTTPRequestHandler):
 @contextmanager
 def _serve_single_build(build_dir: Path) -> Iterator[str]:
     asset_map: dict[str, tuple[bytes, str]] = {}
-    for file_path in sorted(build_dir.rglob("*")):
-        if not file_path.is_file():
-            continue
-        rel = file_path.relative_to(build_dir).as_posix()
+    for rel in ("app.js", "index.html", "styles.css"):
+        file_path = build_dir / rel
+        assert not file_path.is_symlink() and file_path.is_file()
         mime = _MIME_BY_SUFFIX[file_path.suffix.lower()]
         asset_map[rel] = (file_path.read_bytes(), mime)
 
@@ -135,12 +137,13 @@ def _resolve_container_controls(
     layout_kind: str,
     subject_name: str,
     trigger_name: str,
+    table_name: str,
 ) -> tuple[str | None, list[tuple[ElementHandle, dict[str, Any]]], ElementHandle | None]:
     """Resolve all visible containers/triggers via Playwright role locators only."""
     all_entries: list[tuple[ElementHandle, dict[str, Any]]] = []
 
     if layout_kind == "table":
-        table = page.get_by_role("table", name="Bookings", exact=True)
+        table = page.get_by_role("table", name=table_name, exact=True)
         if table.count() != 1:
             return "target-missing", all_entries, None
 
@@ -149,7 +152,7 @@ def _resolve_container_controls(
         )
         for row_loc in table.get_by_role("row").all():
             hdr = row_loc.get_by_role("rowheader")
-            btn = row_loc.get_by_role("button")
+            btn = row_loc.get_by_role("button", name=trigger_name, exact=True)
             if hdr.count() == 1 and btn.count() == 1:
                 row_label = hdr.inner_text().strip()
                 btn_label = btn.inner_text().strip()
@@ -162,7 +165,7 @@ def _resolve_container_controls(
         matching_containers = page.get_by_role("group", name=subject_name, exact=True)
         for grp_loc in page.get_by_role("group").all():
             heading = grp_loc.get_by_role("heading")
-            btn = grp_loc.get_by_role("button")
+            btn = grp_loc.get_by_role("button", name=trigger_name, exact=True)
             if heading.count() == 1 and btn.count() == 1:
                 grp_label = heading.inner_text().strip()
                 btn_label = btn.inner_text().strip()
@@ -239,6 +242,7 @@ def _sample_dom_state(
             ready_state: document.readyState,
             active_is_body: active === document.body,
             active_is_null: active === null,
+            active_is_invoker: invoker !== null && active === invoker,
             invoker_connected: invoker ? Boolean(invoker.isConnected) : null,
             invoker_visible: invokerVisible,
             matched_index: matchedIndex,
@@ -272,6 +276,7 @@ def _sample_dom_state(
         "visible_dialog_count": raw["visible_dialog_count"],
         "focus_inside_dialog": raw["focus_inside_dialog"],
         "active_identity": active_identity,
+        "active_is_invoker": raw["active_is_invoker"],
     }
 
 
@@ -284,6 +289,7 @@ def run_oracle_variant(
     dismiss_mode: str = "escape",
     dismiss_key: str = "Escape",
     return_rule_override: str | None = None,
+    reorder: bool = False,
 ) -> dict[str, Any]:
     """Execute one hand-authored physical-key oracle walk in a fresh isolated context."""
     entry_url = f"{base_url}/{variant['entry']}"
@@ -317,12 +323,23 @@ def run_oracle_variant(
         assert page.evaluate("() => document.readyState") == "complete"
         assert page.evaluate("() => document.activeElement === document.body")
         assert page.get_by_role("dialog").count() == 0
+        if reorder:
+            # Move existing nodes in a fresh context. Their identities and handlers survive.
+            page.evaluate(
+                """selector => {
+                    const nodes = [...document.querySelectorAll(selector)];
+                    const parent = nodes[0].parentElement;
+                    for (const node of nodes.reverse()) parent.appendChild(node);
+                }""",
+                "tbody > tr" if variant["layout_kind"] == "table" else "section[role=group]",
+            )
 
         err_code, control_entries, invoker_handle = _resolve_container_controls(
             page,
             layout_kind=variant["layout_kind"],
             subject_name=variant["subject_name"],
             trigger_name=variant["trigger_name"],
+            table_name=variant.get("table_name", "Bookings"),
         )
 
         # Register optional toolbar alternative button outside containers
@@ -381,7 +398,7 @@ def run_oracle_variant(
         # Wait briefly for visible modal
         dialog_loc = page.get_by_role("dialog")
         opened_visible = False
-        deadline = time.monotonic() + 0.4
+        deadline = time.monotonic() + STAGE_WAIT_SECONDS
         while time.monotonic() < deadline:
             if dialog_loc.count() == 1 and dialog_loc.is_visible():
                 opened_visible = True
@@ -435,10 +452,13 @@ def run_oracle_variant(
                 "tabs_pressed": tabs_pressed,
             }
 
-        # Verify focus moved inside modal onto first focusable dismiss button
+        # Verify focus moved inside onto the prescribed initial button.
         dismiss_btn = named_dialog.get_by_role("button", name=variant["dismiss_name"], exact=True)
         assert dismiss_btn.count() == 1 and dismiss_btn.is_visible()
-        assert dismiss_btn.evaluate("el => el === document.activeElement")
+        first_button = named_dialog.get_by_role(
+            "button", name=variant.get("initial_focus_name", variant["dismiss_name"]), exact=True
+        )
+        assert first_button.evaluate("el => el === document.activeElement")
         assert dialog_handle.evaluate(
             "(dlg) => dlg.contains(document.activeElement) && document.activeElement !== dlg"
         )
@@ -467,13 +487,16 @@ def run_oracle_variant(
         if dismiss_mode == "escape":
             page.keyboard.press("Escape")
         elif dismiss_mode == "button":
+            for _ in range(variant.get("dismiss_tabs", 0)):
+                page.keyboard.press("Tab")
+            assert dismiss_btn.evaluate("el => el === document.activeElement")
             page.keyboard.press(dismiss_key)
         else:
             raise ValueError(f"Unsupported dismiss_mode: {dismiss_mode!r}")
 
         # Poll for closed modal
         closed_ok = False
-        close_deadline = time.monotonic() + 0.4
+        close_deadline = time.monotonic() + STAGE_WAIT_SECONDS
         while time.monotonic() < close_deadline:
             snap_close = _sample_dom_state(
                 page,
@@ -545,11 +568,16 @@ def run_oracle_variant(
                 break
             page.wait_for_timeout(SETTLE_INTERVAL_MS)
 
-        tail_cutoff = samples[-1]["elapsed_ms"] - SETTLE_TAIL_MS
-        tail = [s for s in samples if s["elapsed_ms"] >= tail_cutoff]
-        assert len(tail) >= 2
         final_snap = samples[-1]
-        assert all(s["active_identity"] == final_snap["active_identity"] for s in tail)
+        stable_since = final_snap["elapsed_ms"]
+        for sample in reversed(samples[:-1]):
+            if (
+                sample["active_identity"] != final_snap["active_identity"]
+                or sample["active_is_invoker"] != final_snap["active_is_invoker"]
+            ):
+                break
+            stable_since = sample["elapsed_ms"]
+        assert final_snap["elapsed_ms"] - stable_since >= SETTLE_TAIL_MS
         assert all(not s["dialog_visible"] for s in samples)
 
         if page_errors:
@@ -588,7 +616,7 @@ def run_oracle_variant(
                 outcome, failed_stage, reason = "REMOVED", "final", "opener-removed"
         elif inv_visible is False:
             outcome, failed_stage, reason = "ERROR", "final", "unsupported-target"
-        elif final_identity == expected_invoker_identity:
+        elif final_snap["active_is_invoker"] and final_identity == expected_invoker_identity:
             outcome, failed_stage, reason = "PASS", None, "focus-restored"
         else:
             outcome, failed_stage, reason = "FOCUS_MISMATCH", "final", "wrong-focus"
@@ -850,3 +878,110 @@ def test_step31_trace_receipt_matches_oracle_matrix() -> None:
         assert got["invoker_visible"] == expected["expected_invoker_visible"]
         assert got["page_error_count"] == expected["expected_page_errors"]
         assert got["blocked_request_count"] == 0
+
+
+@pytest.fixture(scope="module")
+def sealed_truth_inputs():
+    verified = verify_corpus_freeze(project_root=REPO_ROOT)
+    receipt = json.loads(
+        (REPO_ROOT / "evidence/fixtures/step-3.2-corpus-truth.json").read_text(encoding="utf-8")
+    )
+    return verified["dev_cases"] | verified["heldout_cases"], {
+        row["case_id"]: row for row in receipt["cases"]
+    }
+
+
+def test_selected_fixture_server_exposes_only_its_assets(sealed_truth_inputs):
+    cases, _ = sealed_truth_inputs
+    case = cases["h1-wrong-row"]["case"]
+    _, _, _, build_root = project_blind_case(case, project_root=REPO_ROOT)
+    with _serve_single_build(build_root) as url:
+        connection = HTTPConnection(urlsplit(url).netloc, timeout=3)
+        try:
+            connection.request("GET", "/index.html")
+            response = connection.getresponse()
+            assert response.status == HTTPStatus.OK
+            assert response.read() == (build_root / "index.html").read_bytes()
+            for path in (
+                case.oracle_ref,
+                case.input_ref,
+                "fixtures/heldout/h1-reference/index.html",
+            ):
+                connection.request("GET", f"/{path}")
+                response = connection.getresponse()
+                assert response.status == HTTPStatus.NOT_FOUND
+                response.read()
+        finally:
+            connection.close()
+
+
+@pytest.mark.parametrize(
+    "case_id",
+    [
+        "dev-01",
+        "dev-02",
+        "h1-wrong-row",
+        "h2-alt-dismiss",
+        "h3-group-context",
+        "h4-clean-crowded",
+        "h5-ambiguous-dup",
+        "h6-unreachable",
+    ],
+)
+def test_sealed_corpus_truth_in_fresh_browser_contexts(browser, sealed_truth_inputs, case_id):
+    cases, receipts = sealed_truth_inputs
+    info = cases[case_id]
+    oracle = info["oracle"]
+    expected = oracle.expected
+    button_dismissal = case_id == "h2-alt-dismiss"
+    variant = {
+        "variant_id": case_id,
+        "entry": "index.html",
+        "layout_kind": "group" if expected.subject.kind == "group_name" else "table",
+        "table_name": "Bookings" if oracle.split == "dev" else "Entries",
+        "subject_name": expected.subject.name,
+        "trigger_name": expected.trigger_name,
+        "dialog_name": expected.dialog_name,
+        "dismiss_name": "Close" if button_dismissal else "Cancel",
+        "initial_focus_name": "Details" if button_dismissal else "Cancel",
+        "dismiss_tabs": 1 if button_dismissal else 0,
+        "return_rule": expected.return_rule,
+    }
+    build_roots = {
+        role: project_blind_case(info["case"], project_root=REPO_ROOT, role=role)[-1]
+        for role in ("candidate", "reference")
+    }
+    for relative in ("index.html", "styles.css"):
+        assert (build_roots["candidate"] / relative).read_bytes() == (
+            build_roots["reference"] / relative
+        ).read_bytes()
+
+    for role, build_root in build_roots.items():
+        recorded = receipts[case_id][role]
+        with _serve_single_build(build_root) as url:
+            for run in range(3 + int(oracle.supports_reorder)):
+                reordered = run == 3
+                actual = run_oracle_variant(
+                    browser,
+                    url,
+                    variant,
+                    activation_key="Space"
+                    if case_id == "h3-group-context" and run == 1
+                    else "Enter",
+                    dismiss_mode="button" if button_dismissal else "escape",
+                    dismiss_key="Space" if button_dismissal else "Escape",
+                    reorder=reordered,
+                )
+                assert not (actual["page_errors"] or actual["blocked_requests"])
+                assert actual["outcome"] == getattr(oracle, f"expected_{role}_status")
+                assert actual["outcome"] == recorded["status"]
+                assert (actual["failed_stage"] or "final") == recorded["stage"]
+                assert actual["reason"] == recorded["reason"]
+                assert actual["final_identity"] == recorded.get("active")
+                if role == "candidate":
+                    assert actual["failed_stage"] == oracle.expected_failed_stage
+                if not reordered:
+                    assert actual["tabs_pressed"] == recorded.get("tabs", 0)
+                elif case_id == "h1-wrong-row":
+                    assert actual["tabs_pressed"] != recorded["tabs"]
+        assert not browser.contexts

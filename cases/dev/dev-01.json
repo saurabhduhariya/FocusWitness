@@ -1,0 +1,1 @@
+{"candidate":{"entry":"index.html","root":"fixtures/dev/candidate","url":null},"case_id":"dev-01","draft":null,"locale":"en","parent_run":null,"reference":{"entry":"index.html","root":"fixtures/dev/reference","url":null},"report":"When I close Delta's Edit booking dialog with Escape, focus jumps back to Alpha's Edit button instead of Delta's.","schema_version":1}

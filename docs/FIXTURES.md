@@ -1,10 +1,10 @@
 # FocusWitness fixture family and independent oracle provenance
 
-Updated December 13, 2026 (IST). Covers **Phase 3 Step 3.1** (`Author fixture family and independent oracle`).
+Updated December 13, 2026 (IST). Covers **Phase 3 Step 3.1** (`Author fixture family and independent oracle`) and **Step 3.2** (`Seal development and blind sets`).
 
 ## Authorship, licensing, and separation
 
-- **Provenance & license**: Every static build under [fixtures/dev/](../fixtures/dev/) and [fixtures/controls/](../fixtures/controls/) was authored originally for FocusWitness and is distributed under the repository's MIT [LICENSE](../LICENSE). No third-party fixture files or external assets are bundled.
+- **Provenance & license**: Every static build under [fixtures/dev/](../fixtures/dev/), [fixtures/controls/](../fixtures/controls/), and [fixtures/heldout/](../fixtures/heldout/) was authored originally for FocusWitness and is distributed under the repository's MIT [LICENSE](../LICENSE). No third-party fixture files or external assets are bundled.
 - **Root separation**: Compiled fixture builds (`index.html`, `styles.css`, `app.js`) contain zero inline `<script>`, zero inline `<style>`, zero external requests, and zero fault/oracle markers. All ground-truth expectations live separately in [step31_matrix.json](../cases/oracle/step31_matrix.json), and verified three-reset browser trace receipts live in [step-3.1-traces.json](../evidence/fixtures/step-3.1-traces.json).
 - **CSP compatibility**: Each compiled root consists solely of three regular static files (`app.js`, `index.html`, `styles.css`), verified by `focuswitness.config.resolve_build_ref` and served in tests under `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'`.
 - **Phase 1 retained probe assets**: [bookings.html](../fixtures/dev/probe/bookings.html), [focus_candidate.html](../fixtures/dev/probe/focus_candidate.html), and [focus_reference.html](../fixtures/dev/probe/focus_reference.html) remain untouched to preserve Step 1.2 and Step 1.3 baseline evidence.
@@ -48,5 +48,26 @@ Verified across 3 independent sandboxed Chromium (`160.0.8195.19`, `chromium_san
 ```fish
 set -lx PLAYWRIGHT_BROWSERS_PATH "$PWD/.ms-playwright"
 set -lx PYTEST_DISABLE_PLUGIN_AUTOLOAD 1
-.venv/bin/python -m pytest -q tests/browser/test_fixture_truth.py
+.venv/bin/python -m pytest -q tests/browser/test_fixture_truth.py tests/unit/test_corpus.py
 ```
+
+## Step 3.2 sealed corpus and exposure declaration
+
+- **Corpus freeze manifest**: [corpus_freeze.json](../cases/corpus_freeze.json) (`corpus_version="corpus-v1"`, `seed=17`, `grammar_hash="7d71ef5fe16d43ed660982af1c2a77ae5e0be5e39f90077a8d33c0f39421ca00"`, `freeze_hash="e2b137ea152f246160905f4935771b513311f539e3fd80a9152cba3488ebe29e"`).
+- **Split manifests**:
+  - Dev (`2` unscored cases): [cases/dev/manifest.json](../cases/dev/manifest.json) (`sha256="7339ccfe275e1574fccdf022ff17bf101ab657cb9ad90d19986d5153c9916dd8"`, `manifest_hash="81e3883c209569b1bad7ff8db3d8cd8fb00d9ff93a65e5dd2089f658504ecb2e"`).
+  - Held-out (`6` scored cases, `H1`–`H6`): [cases/heldout/manifest.json](../cases/heldout/manifest.json) (`sha256="91a4d85c9e507e2a6441b960f1734b757c2b8363abd4ab3359f465bc4dcbaf78"`, `manifest_hash="d11060f762d343265fb5cfcc33acdd4099520e69cbbfd178dd32098040b31af2"`).
+- **Solo-author exposure disclosure**: `solo_authored=true`, `heldout_from_tuning=true`, `independently_authored=false`. Both `dev` (`2`) and `heldout` (`6`) splits were authored by the solo developer in Phase 3; `heldout` cases, labels, and fixture builds (`fixtures/heldout/*`) are held out from prompt and synonym tuning, not an independent blind external study.
+- **Hand-run truth receipt**: [step-3.2-corpus-truth.json](../evidence/fixtures/step-3.2-corpus-truth.json) verified all 8 cases in sandboxed Chromium (`160.0.8195.19`) prior to sealing hashes.
+- **Repository pin**: The local `corpus-v1` tag identifies the sealed assets and labels. Use the recorded freeze hash as `expected_freeze_hash` when verifying a pinned evaluation. The [Phase 3 review](../evidence/phase-3.md) records the fresh browser verification.
+
+| Case ID | Split | Family | Candidate / Reference tree SHA-256 | Expected verdict (`reason`) |
+|---|---|---|---|---|
+| `dev-01` | `dev` | `wrong-row-return` | `65a21a06...` / `6fdc2ff8...` (`fixtures/dev/candidate`, `fixtures/dev/reference`) | `WITNESSED` (`candidate-only-failure`) |
+| `dev-02` | `dev` | `clean-escape` | `05ac73ab...` / `6fdc2ff8...` (`fixtures/dev/clean-candidate`, `fixtures/dev/reference`) | `NO_MISMATCH` (`both-pass`) |
+| `h1-wrong-row` | `heldout` | `wrong-row-return` | `9ecba378...` / `3bc1ce1e...` (`fixtures/heldout/h1-*`) | `WITNESSED` (`candidate-only-failure`) |
+| `h2-alt-dismiss` | `heldout` | `alt-dismiss` | `ded2873a...` / `85c13c0a...` (`fixtures/heldout/h2-*`) | `WITNESSED` (`candidate-only-failure`) |
+| `h3-group-context` | `heldout` | `group-context` | `6ed39ebe...` / `0588b40b...` (`fixtures/heldout/h3-*`) | `WITNESSED` (`candidate-only-failure`) |
+| `h4-clean-crowded` | `heldout` | `clean-crowded` | `99097788...` / `28f629ee...` (`fixtures/heldout/h4-*`) | `NO_MISMATCH` (`both-pass`) |
+| `h5-ambiguous-dup` | `heldout` | `ambiguous-duplicate` | `ea1c82d9...` / `2fe11761...` (`fixtures/heldout/h5-*`) | `NEEDS_CLARIFICATION` (`ambiguous-subject`) |
+| `h6-unreachable` | `heldout` | `unreachable-open` | `f4e169fe...` / `677f5974...` (`fixtures/heldout/h6-*`) | `INCONCLUSIVE` (`dialog-not-open`) |

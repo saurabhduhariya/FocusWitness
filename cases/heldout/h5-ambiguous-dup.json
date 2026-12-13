@@ -1,0 +1,1 @@
+{"candidate":{"entry":"index.html","root":"fixtures/heldout/h5-candidate","url":null},"case_id":"h5-ambiguous-dup","draft":null,"locale":"en","parent_run":null,"reference":{"entry":"index.html","root":"fixtures/heldout/h5-reference","url":null},"report":"Closing Bramble's Inspect entry dialog with Escape loses focus.","schema_version":1}

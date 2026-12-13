@@ -1,0 +1,1 @@
+{"candidate":{"entry":"index.html","root":"fixtures/heldout/h6-candidate","url":null},"case_id":"h6-unreachable","draft":null,"locale":"en","parent_run":null,"reference":{"entry":"index.html","root":"fixtures/heldout/h6-reference","url":null},"report":"Verify focus return when activating Edit on Thistle and dismissing the Edit entry dialog with Escape.","schema_version":1}

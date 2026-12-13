@@ -45,3 +45,15 @@ The [Step 1.1 receipt](../evidence/feasibility/step-1.1.md) records the wheel ve
 | Row reordering reduces Tab count while preserving semantic PASS/MISMATCH outcome | `test_reordered_rows_reduce_tab_count_preserving_semantic_outcome` | Sandboxed Chromium |
 | `Space` activation, button dismissal, hidden-dialog rejection, hidden-vs-removed opener distinction, and confirmed alternative toggle | `test_space_activation_and_button_dismissal_and_distinctions` | Sandboxed Chromium |
 | Recorded trace receipt parity against Step 3.1 oracle matrix | `test_step31_trace_receipt_matches_oracle_matrix` | Host artifact check |
+
+| Step 3.2 check | Test in `tests/unit/test_corpus.py` | Mode |
+|---|---|---|
+| Zero SDK/Playwright AST or runtime imports in `corpus.py` | `test_corpus_module_imports_zero_sdk_or_playwright` | Host unit / subprocess |
+| Sealed corpus cardinality (2 dev, 6 heldout), seed 17, grammar hash, exposure, and split disjointness | `test_sealed_corpus_verifies_cardinality_disjointness_and_exposure` | Host unit |
+| Zero fault markers in `fixtures/heldout/*` and parity with Chromium hand-run truth receipt | `test_heldout_fixtures_contain_no_fault_markers_and_match_hand_truth` | Host unit |
+| Single opaque root projection without case IDs, paths, oracle labels, or reference leakage | `test_opaque_blind_projection_serves_single_root_without_leaking_labels` | Host unit |
+| Freeze invalidation on asset change, input change, oracle edit, candidate/reference reversal, and grammar drift | `test_tampering_asset_input_oracle_swap_or_grammar_invalidates_freeze`, `test_grammar_drift_rejects_an_unchanged_freeze` | Host unit |
+| Reject wrong split cardinality, dev/heldout path overlap, and symlinked manifests | `test_cardinality_overlap_and_symlink_checks_reject_invalid_corpus` | Host unit |
+| Reject a projection after case, report, oracle or fixture changes. Reject contradictory outcome labels | `test_blind_projection_rejects_changes_since_freeze`, `test_oracle_rejects_contradictory_labels` | Host unit |
+| Both builds of all eight sealed cases, three fresh physical-key runs per build, plus supported reorders | `tests/browser/test_fixture_truth.py::test_sealed_corpus_truth_in_fresh_browser_contexts` | Sandboxed Chromium |
+| A served build exposes only its own assets | `tests/browser/test_fixture_truth.py::test_selected_fixture_server_exposes_only_its_assets` | Loopback HTTP |

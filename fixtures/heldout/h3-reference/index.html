@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workspace directory</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <h1>Directory</h1>
+  <div class="toolbar"><button type="button" id="toolbar-refresh">Refresh list</button></div>
+  <section role="group" aria-labelledby="grp-harbor">
+    <h2 id="grp-harbor">Harbor</h2>
+    <button type="button">Summary</button>
+    <button type="button">Open settings</button>
+  </section>
+  <section role="group" aria-labelledby="grp-summit">
+    <h2 id="grp-summit">Summit</h2>
+    <button type="button">Summary</button>
+    <button type="button">Open settings</button>
+  </section>
+  <dialog aria-labelledby="dialog-title">
+    <h2 id="dialog-title">Settings</h2>
+    <h3 id="dialog-subject"></h3>
+    <button type="button" id="dismiss-btn">Cancel</button>
+  </dialog>
+  <script src="app.js" defer></script>
+</body>
+</html>

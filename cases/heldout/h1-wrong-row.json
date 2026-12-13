@@ -1,0 +1,1 @@
+{"candidate":{"entry":"index.html","root":"fixtures/heldout/h1-candidate","url":null},"case_id":"h1-wrong-row","draft":null,"locale":"en","parent_run":null,"reference":{"entry":"index.html","root":"fixtures/heldout/h1-reference","url":null},"report":"Dismissing the Inspect entry dialog for Linden with Escape moves focus to Rowan's Inspect button.","schema_version":1}
