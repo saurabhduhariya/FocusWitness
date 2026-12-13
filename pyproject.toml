@@ -16,6 +16,9 @@ dependencies = [
     "pydantic>=2,<3",
 ]
 
+[project.scripts]
+focuswitness = "focuswitness.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8,<10",

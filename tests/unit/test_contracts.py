@@ -715,9 +715,11 @@ def test_parse_strict_json_boundaries_and_rejections() -> None:
     assert parse_strict_json(big_json, max_bytes=128_000)["v"] == big_val
 
     # NaN / Infinity / -Infinity rejected
-    for token in ("NaN", "Infinity", "-Infinity"):
+    for token in ("NaN", "Infinity", "-Infinity", "1e9999", "9" * 5000):
         with pytest.raises(ContractValidationError):
             parse_strict_json(f'{{"x": {token}}}')
+    with pytest.raises(ContractValidationError):
+        parse_strict_json("[" * 2000 + "0" + "]" * 2000)
 
     # NUL byte rejected and invalid UTF-8 rejected
     with pytest.raises(ContractValidationError):
@@ -1769,6 +1771,19 @@ def test_verification_result_cross_record_invariants() -> None:
     cand_pass = _make_replay_result(H_A, "PASS")
     cand_checks = _make_checks(H_C, H_A, "focus-fail", 1, "wrong-focus", count=3)
     ref_checks = _make_checks(H_C, H_B, "pass", 0, "ok", count=3)
+
+    with pytest.raises(ValidationError, match="distinct trials"):
+        VerificationResult(
+            run_id=U_1,
+            intent_hash=H_A,
+            plan_hash=H_B,
+            candidate=cand_fail,
+            reference=ref_pass,
+            reference_requested=True,
+            checks=(cand_checks[0],) * 3 + ref_checks,
+            verdict="WITNESSED",
+            reason="candidate-only-failure",
+        )
 
     # Valid WITNESSED, OBSERVED_MISMATCH, NO_MISMATCH
     VerificationResult(

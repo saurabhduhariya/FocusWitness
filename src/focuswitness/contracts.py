@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta, timezone
@@ -157,6 +158,12 @@ def _check_json_depth_and_nul(value: Any, depth: int, max_depth: int) -> None:
         else:
             for item in value:
                 _check_json_depth_and_nul(item, next_depth, max_depth)
+    elif isinstance(value, float) and not math.isfinite(value):
+        raise ContractValidationError(
+            "Non-finite JSON number",
+            stage="validate",
+            code="invalid-input",
+        )
     elif isinstance(value, str):
         if "\x00" in value:
             raise ContractValidationError(
@@ -241,6 +248,12 @@ def parse_strict_json(
     except json.JSONDecodeError as exc:
         raise ContractValidationError(
             f"Malformed JSON: {exc.msg}",
+            stage="validate",
+            code="invalid-input",
+        ) from exc
+    except (RecursionError, ValueError) as exc:
+        raise ContractValidationError(
+            "JSON exceeds parser limits",
             stage="validate",
             code="invalid-input",
         ) from exc
@@ -1375,6 +1388,12 @@ class VerificationResult(CanonicalModel):
         if not self.reference_requested and self.reference is not None:
             raise ValueError("reference must be None when reference_requested is False")
 
+        if self.verdict in ("WITNESSED", "OBSERVED_MISMATCH"):
+            if len({(c.build_hash, c.trial) for c in self.checks}) != len(self.checks):
+                raise ValueError("Verification checks must have distinct trials per build")
+            if len({c.node_id for c in self.checks}) != 1:
+                raise ValueError("Verification checks must execute a single test node")
+
         if self.verdict == "WITNESSED":
             if self.intent_hash is None or self.plan_hash is None:
                 raise ValueError("WITNESSED requires intent_hash and plan_hash")
@@ -1384,6 +1403,8 @@ class VerificationResult(CanonicalModel):
                 raise ValueError("WITNESSED requires distinct candidate and reference build hashes")
             if self.candidate.status != "FOCUS_MISMATCH" or self.reference.status != "PASS":
                 raise ValueError("WITNESSED requires candidate FOCUS_MISMATCH and reference PASS")
+            if self.candidate.expected != self.reference.expected:
+                raise ValueError("WITNESSED requires the same expected focus on both builds")
             cand_checks = [c for c in self.checks if c.build_hash == self.candidate.build_hash]
             ref_checks = [c for c in self.checks if c.build_hash == self.reference.build_hash]
             if len(cand_checks) < 3 or not all(c.outcome == "focus-fail" for c in cand_checks):

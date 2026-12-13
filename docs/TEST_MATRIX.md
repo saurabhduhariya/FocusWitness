@@ -27,3 +27,12 @@ The [Step 1.1 receipt](../evidence/feasibility/step-1.1.md) records the wheel ve
 | Blocked-open negative control rejected at `open` (`UNREACHED`/`dialog-not-open`) | `test_blocked_open_negative_control_rejected_at_open` | Sandboxed Chromium |
 | Round-tripped trace JSON stage-by-stage and identity comparison | `test_trace_json_comparison_by_stage_and_identity` | Sandboxed Chromium |
 | Evidence command returns exit code 1 for either failed row order or the failed blocked-open control | `test_evidence_command_exit_status` | Simulated command artifacts |
+
+| Step 2.2 check | Test in `tests/unit/test_state.py` | Mode |
+|---|---|---|
+| Zero SDK/Playwright AST or runtime imports in `state.py`, `evidence.py`, `cli.py` | `test_no_sdk_or_playwright_imports_in_step22_modules`, `test_fresh_subprocess_imports_zero_sdk_or_playwright` | Host unit / subprocess |
+| All valid/invalid investigation & export edges, single `EXPLORING` retry, linked replay start, stale/expired approvals | `test_full_witnessed_and_observed_mismatch_paths`, `test_all_disallowed_investigation_edges_raise_state_conflict`, `test_all_disallowed_export_edges_raise_state_conflict`, `test_export_rejects_ineligible_runs_and_stale_or_mismatched_approvals` | Host unit |
+| Central error→state disposition & CLI exit-code mapping across all nonterminal/export axes | `test_error_mapping_and_cli_exit_codes`, `test_every_mapped_error_disposition_is_a_legal_transition` | Host unit |
+| Exclusive UUID4 `0o700`/`0o600` dirs, concurrent duplicate finalization, disk write `ENOSPC`, crash tail recovery, linked retries | `test_exclusive_run_allocation_permissions_and_isolation`, `test_concurrent_duplicate_finalization_only_one_succeeds`, `test_failed_disk_write_never_advances_state`, `test_restore_run_recovers_last_durable_event_and_creates_linked_retry`, `test_restore_run_rejects_tampered_run_created_seq_gap_and_monotonic_regression` | Host unit / threads |
+| `focuswitness --help`, `--json` output envelopes, usage/symlink/empty-path rejections | `test_cli_help_json_and_usage_errors` | Host unit / subprocess |
+| Required verifier evidence, reserved audit events, concurrent tail recovery and consistent replay source state | `test_checked_mismatch_requires_verifier_and_evidence`, `test_diagnostic_writer_rejects_reserved_event_types`, `test_recovery_keeps_newly_appended_durable_event`, `test_restore_rejects_inconsistent_source_state` | Host unit / simulated interleaving |

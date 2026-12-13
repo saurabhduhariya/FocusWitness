@@ -252,6 +252,17 @@ class IntegrityError(FocusWitnessError):
     default_code: FailureCode = "integrity-error"
 
 
+class StateConflictError(FocusWitnessError):
+    """Invalid state transition, revision mismatch, or stale approval."""
+
+    default_owner: FailureOwner = "io"
+    default_stage: FailureStage = "evidence"
+    default_code: FailureCode = "state-conflict"
+
+
+StateConflict = StateConflictError
+
+
 class SdkBoundaryError(FocusWitnessError):
     """Error raised across the OpenMinion SDK boundary."""
 
