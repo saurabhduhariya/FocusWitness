@@ -1,0 +1,291 @@
+{
+  "baseline_observation": {
+    "active": "body",
+    "complete": true,
+    "controls": [
+      {
+        "enabled": true,
+        "focused": false,
+        "id": "c_6505d3d0eb",
+        "matches": 1,
+        "target": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Maple"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "visible": true
+      },
+      {
+        "enabled": true,
+        "focused": false,
+        "id": "c_85f3b6ea24",
+        "matches": 1,
+        "target": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Spruce"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "visible": true
+      }
+    ],
+    "dialog": null,
+    "inside_dialog": false,
+    "next_cursor": null,
+    "obs_id": "obs_3066cf6bf848",
+    "snapshot_id": "snap_87352fd0e786",
+    "stage": "initial",
+    "subject_binding": null
+  },
+  "browser_version": "160.0.8195.19",
+  "chromium_sandbox": true,
+  "listener_closed": true,
+  "matches_invoker": true,
+  "mode": "sandboxed Chromium through typed worker IPC",
+  "old_reference_rejection": "stale-ref",
+  "os": "Linux 7.3.8-zen1-1-zen",
+  "recorded_at_utc": "2026-12-13T11:27:18.303000+00:00",
+  "registry_empty": true,
+  "terminal_observation": {
+    "active": {
+      "anchor": {
+        "kind": "row_header",
+        "name": "Spruce"
+      },
+      "name": "Configure",
+      "role": "button"
+    },
+    "complete": true,
+    "controls": [
+      {
+        "enabled": true,
+        "focused": false,
+        "id": "c_e489cf5e93",
+        "matches": 1,
+        "target": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Maple"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "visible": true
+      },
+      {
+        "enabled": true,
+        "focused": true,
+        "id": "c_d593d16a8c",
+        "matches": 1,
+        "target": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Spruce"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "visible": true
+      }
+    ],
+    "dialog": null,
+    "inside_dialog": false,
+    "next_cursor": null,
+    "obs_id": "obs_410295c48de7",
+    "snapshot_id": "snap_bce2d42691a4",
+    "stage": "closed",
+    "subject_binding": null
+  },
+  "trace": {
+    "build_hash": "85c13c0a023f54a76deb0c4b49e9e9dfc95e7d2e5420253dd4121282ad070c77",
+    "complete": true,
+    "context_id": "79154c2d83934978",
+    "events": [
+      {
+        "active": "body",
+        "code": null,
+        "elapsed_ms": 145,
+        "inside": false,
+        "invoker_connected": null,
+        "key": null,
+        "seq": 0,
+        "stage": "initial",
+        "subject_binding": null,
+        "visible_dialog": null
+      },
+      {
+        "active": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Maple"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "code": null,
+        "elapsed_ms": 388,
+        "inside": false,
+        "invoker_connected": null,
+        "key": "Tab",
+        "seq": 1,
+        "stage": "navigate",
+        "subject_binding": null,
+        "visible_dialog": null
+      },
+      {
+        "active": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Spruce"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "code": null,
+        "elapsed_ms": 545,
+        "inside": false,
+        "invoker_connected": null,
+        "key": "Tab",
+        "seq": 2,
+        "stage": "navigate",
+        "subject_binding": null,
+        "visible_dialog": null
+      },
+      {
+        "active": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Spruce"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "code": null,
+        "elapsed_ms": 618,
+        "inside": false,
+        "invoker_connected": true,
+        "key": "Enter",
+        "seq": 3,
+        "stage": "activate",
+        "subject_binding": null,
+        "visible_dialog": null
+      },
+      {
+        "active": {
+          "anchor": {
+            "kind": "dialog_name",
+            "name": "Configure slot"
+          },
+          "name": "Details",
+          "role": "button"
+        },
+        "code": null,
+        "elapsed_ms": 857,
+        "inside": true,
+        "invoker_connected": true,
+        "key": null,
+        "seq": 4,
+        "stage": "open",
+        "subject_binding": {
+          "kind": "heading_exact_subject",
+          "observed_name": "Spruce",
+          "subject": "Spruce"
+        },
+        "visible_dialog": "Configure slot"
+      },
+      {
+        "active": {
+          "anchor": {
+            "kind": "dialog_name",
+            "name": "Configure slot"
+          },
+          "name": "Close",
+          "role": "button"
+        },
+        "code": null,
+        "elapsed_ms": 1180,
+        "inside": true,
+        "invoker_connected": true,
+        "key": "Tab",
+        "seq": 5,
+        "stage": "dismiss",
+        "subject_binding": {
+          "kind": "heading_exact_subject",
+          "observed_name": "Spruce",
+          "subject": "Spruce"
+        },
+        "visible_dialog": "Configure slot"
+      },
+      {
+        "active": {
+          "anchor": {
+            "kind": "dialog_name",
+            "name": "Configure slot"
+          },
+          "name": "Close",
+          "role": "button"
+        },
+        "code": null,
+        "elapsed_ms": 1407,
+        "inside": true,
+        "invoker_connected": true,
+        "key": "Space",
+        "seq": 6,
+        "stage": "dismiss",
+        "subject_binding": {
+          "kind": "heading_exact_subject",
+          "observed_name": "Spruce",
+          "subject": "Spruce"
+        },
+        "visible_dialog": "Configure slot"
+      },
+      {
+        "active": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Spruce"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "code": null,
+        "elapsed_ms": 1584,
+        "inside": false,
+        "invoker_connected": true,
+        "key": null,
+        "seq": 7,
+        "stage": "closed",
+        "subject_binding": null,
+        "visible_dialog": null
+      },
+      {
+        "active": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Spruce"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "code": null,
+        "elapsed_ms": 1917,
+        "inside": false,
+        "invoker_connected": true,
+        "key": null,
+        "seq": 8,
+        "stage": "final",
+        "subject_binding": null,
+        "visible_dialog": null
+      }
+    ],
+    "faults": [],
+    "run_id": "7afa832d-1e99-4eb0-b988-d88fbe90fec1",
+    "schema_version": 1
+  },
+  "worker_reaped": true
+}

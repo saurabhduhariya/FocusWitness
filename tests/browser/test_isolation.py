@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import partial
@@ -27,9 +28,15 @@ from focuswitness.browser import (
     _read_bounded_line,
 )
 from focuswitness.config import RuntimeCaps
-from focuswitness.contracts import IntakeBuildInput
+from focuswitness.contracts import (
+    Anchor,
+    ExpectedBehavior,
+    IntakeBuildInput,
+    KeyboardAction,
+    TryPathArgs,
+)
 from focuswitness.errors import BrowserBoundaryError, IntegrityError, PolicyViolationError
-from focuswitness.fixtures import snapshot
+from focuswitness.fixtures import _read_asset_nofollow, snapshot
 from focuswitness.server import RegisteredServer, SnapshotHttpServer, StaticServerRegistry
 
 pytestmark = pytest.mark.browser
@@ -383,6 +390,8 @@ def test_server_http_hardening_and_stale_registry_rejection(tmp_path: Path) -> N
             client.open_session(stale_url, registry=registry)
         with pytest.raises(PolicyViolationError):
             client.open_session("http://127.0.0.1:1/index.html", registry=registry)
+        with pytest.raises(PolicyViolationError, match="malformed"):
+            client.open_session("http://127.0.0.1:99999/index.html", registry=registry)
         assert client.pid is None
 
 
@@ -682,13 +691,14 @@ def test_csp_blocks_inline_script_and_eval_and_detects_missing_or_unready_conten
         assert exc_info.value.failure.code == "blocked-request"
 
     # 3b. Listed asset returning HTTP 404 from server rejected as document-not-ready
+    approved_html = _page_html(
+        "<h1>Missing JS</h1>", extra_head='  <script src="app.js"></script>\n'
+    )
+
     class _MissingSubresourceHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.path == "/index.html":
-                payload = _page_html(
-                    "<h1>Missing JS</h1>",
-                    extra_head='  <script src="app.js"></script>\n',
-                ).encode("utf-8")
+                payload = approved_html.encode("utf-8")
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(payload)))
@@ -706,7 +716,7 @@ def test_csp_blocks_inline_script_and_eval_and_detects_missing_or_unready_conten
     try:
         m_host, m_port = miss_srv.server_address
         m_origin = f"http://{m_host}:{m_port}"
-        _write_build_dir(tmp_path / "miss-allowlisted", html=_page_html("<h1>M</h1>"))
+        _write_build_dir(tmp_path / "miss-allowlisted", html=approved_html)
         m_snap = snapshot("miss-allowlisted", project_root=tmp_path)
         m_reg = StaticServerRegistry()
         m_reg.register(
@@ -832,6 +842,23 @@ def test_pipe_bounds_cancel_crash_recovery_and_repeated_teardown_cleanup(tmp_pat
             with pytest.raises(ChildProcessError):
                 os.waitpid(pid, os.WNOHANG)
 
+        # The leader can be reaped while children still belong to its process group.
+        def live_group_members(groups: set[int]) -> set[int]:
+            alive = set()
+            for path in Path("/proc").glob("[0-9]*/stat"):
+                try:
+                    state, _, group, *_ = path.read_text().rsplit(")", 1)[1].split()
+                except (OSError, ValueError, IndexError):
+                    continue
+                if int(group) in groups and state not in ("Z", "X"):
+                    alive.add(int(path.parent.name))
+            return alive
+
+        deadline = time.monotonic() + 2
+        while live_group_members({crashed_pid, *pids}) and time.monotonic() < deadline:
+            time.sleep(0.025)
+        assert not live_group_members({crashed_pid, *pids})
+
     # Server listener is closed and registry is empty after exit
     assert reg.active_origins() == ()
     with pytest.raises(PolicyViolationError):
@@ -839,3 +866,93 @@ def test_pipe_bounds_cancel_crash_recovery_and_repeated_teardown_cleanup(tmp_pat
     with pytest.raises(ConnectionRefusedError):
         with socket.create_connection(("127.0.0.1", bound_port), timeout=1.0):
             pass
+
+
+def test_changed_asset_cannot_block_snapshot_on_a_fifo(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "asset.js")
+    with pytest.raises(PolicyViolationError, match="Non-regular"):
+        _read_asset_nofollow(tmp_path, "asset.js", max_bytes=100)
+
+
+def test_registered_server_still_has_to_serve_approved_bytes(tmp_path: Path) -> None:
+    html = _page_html("<h1>Approved</h1>")
+    _write_build_dir(tmp_path / "approved", html=html)
+    approved = snapshot("approved", project_root=tmp_path)
+    original = approved.get_asset("index.html")
+    assert original is not None
+
+    class DifferentBodyHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = original.data.replace(b"Approved", b"Replaced")
+            assert len(body) == original.size and body != original.data
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", original.mime)
+            self.send_header("Content-Length", str(original.size))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), DifferentBodyHandler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        origin = f"http://127.0.0.1:{server.server_port}"
+        entry_url = f"{origin}/index.html"
+        registry = StaticServerRegistry()
+        registry.register(
+            RegisteredServer(
+                origin=origin,
+                entry_url=entry_url,
+                build_id="approved",
+                tree_hash=approved.manifest.tree_hash,
+                role="candidate",
+                snapshot=approved,
+            )
+        )
+        try:
+            with BrowserWorkerClient() as worker, pytest.raises(BrowserBoundaryError) as exc:
+                worker.open_session(entry_url, registry=registry)
+            assert exc.value.failure.code == "integrity-error"
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+
+
+def test_guarded_worker_prefix_aborts_before_activation_after_blocked_request(
+    tmp_path: Path,
+) -> None:
+    with _http_recorder() as (recorder_url, seen_requests):
+        registry, server = _run_with_build(
+            tmp_path,
+            name="guarded-prefix",
+            html=_page_html('<h1>Reviewed build</h1><button id="edit">Edit</button>'),
+            js=f'document.getElementById("edit").addEventListener("focus", () => {{'
+            f'fetch("{recorder_url}/record").catch(() => {{}});'
+            "});",
+        )
+        expected = ExpectedBehavior(
+            subject=Anchor(kind="row_header", name="Delta"),
+            trigger_name="Edit",
+            activation="Enter",
+            dismissal="escape",
+            return_rule="invoker",
+            confirmed_at="2026-12-13T10:00:00Z",
+        )
+        with server, BrowserWorkerClient() as worker:
+            worker.open_session(server.entry_url, registry=registry)
+            with pytest.raises(BrowserBoundaryError) as blocked:
+                worker.execute_prefix(
+                    TryPathArgs(
+                        actions=(
+                            KeyboardAction(op="key", key="Tab"),
+                            KeyboardAction(op="key", key="Enter"),
+                        )
+                    ),
+                    expected=expected,
+                )
+            assert blocked.value.failure.code == "blocked-request"
+            trace = blocked.value.partial_trace
+            assert trace is not None and not trace.complete
+            assert all(event.key != "Enter" for event in trace.events)
+        assert seen_requests == []

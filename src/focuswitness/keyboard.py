@@ -6,7 +6,7 @@ import secrets
 import threading
 import time
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -139,7 +139,7 @@ class ExecutionBudget:
     def elapsed_ms(self) -> int:
         return max(0, int((time.monotonic() - self.start_monotonic) * 1000))
 
-    def check_pre_key(self, *, stage: TraceStage) -> None:
+    def check_time(self, *, stage: TraceStage) -> None:
         if self.cancel_event is not None and self.cancel_event.is_set():
             raise BrowserBoundaryError(
                 "Execution cancelled by user",
@@ -152,6 +152,9 @@ class ExecutionBudget:
                 stage=stage,
                 code="timeout",
             )
+
+    def check_pre_key(self, *, stage: TraceStage) -> None:
+        self.check_time(stage=stage)
         if self.cumulative_keys_used >= self.caps.max_cumulative_physical_keys:
             raise BrowserBoundaryError(
                 f"Cumulative physical key budget ({self.caps.max_cumulative_physical_keys}) exhausted",
@@ -193,7 +196,9 @@ class KeyboardExecutionResult:
 class PageFaultRecorder:
     """Attached listener tracking operational page faults and document identity stability."""
 
-    def __init__(self, page: Any) -> None:
+    def __init__(
+        self, page: Any, boundary_check: Callable[[TraceStage], None] | None = None
+    ) -> None:
         self.page = page
         self.expected_url = str(page.url)
         self.doc_handle = page.evaluate_handle("() => document.documentElement")
@@ -201,6 +206,7 @@ class PageFaultRecorder:
         self.crashed = False
         self._attached = False
         self._handlers: dict[str, Any] = {}
+        self.boundary_check = boundary_check
 
     def attach(self) -> PageFaultRecorder:
         if self._attached:
@@ -291,6 +297,8 @@ class PageFaultRecorder:
             raise BrowserBoundaryError(
                 "Page crashed during execution", stage=stage, code="page-crash"
             )
+        if self.boundary_check is not None:
+            self.boundary_check(stage)
         if self.faults:
             code, detail = self.faults[0]
             raise BrowserBoundaryError(detail or code, stage=stage, code=code)
@@ -426,6 +434,7 @@ def _probe_stage_state(
     caps: RuntimeCaps,
     subject_hint: str | None = None,
     known_subjects: Collection[str] = (),
+    bound_dialog_handle: Any | None = None,
 ) -> tuple[BrowserObservation, Any | None]:
     """Capture current BrowserObservation + optional invoker_connected via observe.snapshot."""
     cap = snapshot(
@@ -436,6 +445,13 @@ def _probe_stage_state(
         known_subjects=known_subjects,
     )
     try:
+        if bound_dialog_handle is not None and (
+            cap.dialog_handle is None
+            or not _handles_equal(page, bound_dialog_handle, cap.dialog_handle)
+        ):
+            raise BrowserBoundaryError(
+                "The opened modal was replaced", stage=stage, code="identity-unstable"
+            )
         inv_conn: bool | None = None
         if invoker_handle is not None:
             inv_conn = bool(
@@ -679,6 +695,7 @@ def tab_until(
     subject_hint: str | None = None,
     known_subjects: Collection[str] = (),
     settle_after_key_ms: int = 15,
+    bound_dialog_handle: Any | None = None,
 ) -> ResolvedTarget:
     """Advance focus with real Tab presses until target is focused, checking cycles & bounds."""
     owns_recorder = recorder is None
@@ -719,6 +736,14 @@ def tab_until(
                     code="action-limit",
                 )
             active_recorder.check(stage=stage)
+            if bound_dialog_handle is not None:
+                _probe_stage_state(
+                    page,
+                    stage="open",
+                    invoker_handle=None,
+                    caps=caps,
+                    bound_dialog_handle=bound_dialog_handle,
+                )
             active_budget.check_pre_key(stage=stage)
 
             active_budget.record_key()
@@ -728,6 +753,7 @@ def tab_until(
                 page.wait_for_timeout(settle_after_key_ms)
 
             active_recorder.check(stage=stage)
+            active_budget.check_time(stage=stage)
             if not resolved.is_connected(page):
                 raise BrowserBoundaryError(
                     f"Target '{target.name}' disconnected during navigation",
@@ -746,6 +772,16 @@ def tab_until(
                 subject_hint=subject_hint,
                 known_subjects=known_subjects,
             )
+            if resolve_stage == "initial" and vis_dlg is not None:
+                raise BrowserBoundaryError(
+                    "Tab navigation unexpectedly opened a modal",
+                    stage=stage,
+                    code="preexisting-dialog",
+                )
+            if resolve_stage == "open" and vis_dlg is None:
+                raise BrowserBoundaryError(
+                    "Modal disappeared during tab navigation", stage=stage, code="dialog-not-open"
+                )
 
             evt_code: Slug | None = "cycle" if (revisited and not reached) else None
             if events is not None:
@@ -807,10 +843,7 @@ def _poll_for_modal_open(
     )
     while True:
         recorder.check(stage="open")
-        if budget.cancel_event is not None and budget.cancel_event.is_set():
-            raise BrowserBoundaryError(
-                "Cancelled waiting for modal open", stage="open", code="user-cancelled"
-            )
+        budget.check_time(stage="open")
 
         raw_nodes, _, box_vis = _extract_ax_tree_fast(page, caps=caps, stage="open")
         dialog, vis_count, _ = _inspect_visible_dialogs(
@@ -831,10 +864,11 @@ def _poll_for_modal_open(
                 known_subjects=known_subjects,
             )
             try:
-                return cap.observation, cap.dialog_handle
-            except Exception:
+                handle = cap.dialog_handle
+                cap.dialog_handle = None
+                return cap.observation, handle
+            finally:
                 cap.dispose()
-                raise
         if time.monotonic() >= deadline:
             raise BrowserBoundaryError(
                 f"No visible modal dialog opened within {caps.stage_wait_ms} ms",
@@ -857,10 +891,7 @@ def _poll_for_modal_closed(
     )
     while True:
         recorder.check(stage="closed")
-        if budget.cancel_event is not None and budget.cancel_event.is_set():
-            raise BrowserBoundaryError(
-                "Cancelled waiting for modal close", stage="closed", code="user-cancelled"
-            )
+        budget.check_time(stage="closed")
         raw_nodes, _, box_vis = _extract_ax_tree_fast(page, caps=caps, stage="closed")
         dialog, vis_count, _ = _inspect_visible_dialogs(
             page,
@@ -883,6 +914,7 @@ def _poll_for_modal_closed(
     # Drain brief post-close macrotasks so close listeners with pageerror trigger reliably
     page.wait_for_timeout(25)
     recorder.check(stage="closed")
+    budget.check_time(stage="closed")
 
 
 def _extract_ax_tree_fast(
@@ -908,20 +940,16 @@ def run_settle_window(
 ) -> tuple[tuple[SettleSample, ...], bool, SemanticTarget | SentinelKind, bool | None, bool | None]:
     """Sample document.activeElement over 200 ms, requiring 100 ms stable tail identity."""
     window_s = caps.settle_window_ms / 1000.0
-    interval_s = min(caps.settle_sample_interval_ms, 50) / 1000.0
+    interval_s = min(caps.settle_sample_interval_ms, 25) / 1000.0
     settle_t0 = time.monotonic()
 
     samples: list[SettleSample] = []
     sample_handles: list[Any] = []
-    cached_desc: SemanticTarget | SentinelKind | None = None
     step = 0
 
     while True:
         recorder.check(stage="final")
-        if budget.cancel_event is not None and budget.cancel_event.is_set():
-            raise BrowserBoundaryError(
-                "Cancelled during focus settle window", stage="final", code="user-cancelled"
-            )
+        budget.check_time(stage="final")
 
         now = time.monotonic()
         elapsed = max(0, int((now - settle_t0) * 1000))
@@ -936,19 +964,11 @@ def run_settle_window(
                 code="dialog-not-closed",
             )
 
-        if (
-            cached_desc is None
-            or len(sample_handles) == 1
-            or not _handles_equal(page, active_h, sample_handles[-2])
-        ):
-            cached_desc, _, _, _, _ = _safe_snapshot_for_event(
-                page, invoker_handle=invoker_handle, caps=caps
-            )
         samples.append(
             SettleSample(
                 elapsed_ms=elapsed,
                 dialog_visible=False,
-                active=cached_desc,
+                active="body" if raw["active_is_body"] else "other",
                 matches_invoker=raw["matches_invoker"],
                 invoker_connected=raw["invoker_connected"],
                 doc_connected=raw["doc_connected"],
@@ -967,6 +987,7 @@ def run_settle_window(
             page.wait_for_timeout(max(1, int(sleep_s * 1000)))
 
     recorder.check(stage="final")
+    budget.check_time(stage="final")
 
     if any(not s.doc_connected or not s.active_connected for s in samples):
         raise BrowserBoundaryError(
@@ -982,21 +1003,52 @@ def run_settle_window(
         )
 
     final_elapsed = samples[-1].elapsed_ms
-    tail_cutoff = max(0, final_elapsed - caps.settle_stable_tail_ms)
-    tail_indices = [i for i, s in enumerate(samples) if s.elapsed_ms >= tail_cutoff]
-    tail_handles = [sample_handles[i] for i in tail_indices]
-    stable = len(tail_handles) >= 2 and bool(
-        page.evaluate("(els) => els.every((e) => e === els[0])", tail_handles)
-    )
-    if not stable:
+    same_node = page.evaluate("els => els.map(el => el === els[els.length - 1])", sample_handles)
+    stable_since = final_elapsed
+    for index in range(len(samples) - 2, -1, -1):
+        if not same_node[index]:
+            break
+        stable_since = samples[index].elapsed_ms
+    if any(b.elapsed_ms - a.elapsed_ms > 50 for a, b in zip(samples, samples[1:])):
+        raise BrowserBoundaryError(
+            "Focus sampling exceeded the 50 ms interval",
+            stage="final",
+            code="identity-unstable",
+        )
+    if final_elapsed - stable_since < caps.settle_stable_tail_ms:
         raise BrowserBoundaryError(
             f"Final focus oscillated during last {caps.settle_stable_tail_ms} ms settle tail",
             stage="final",
             code="identity-unstable",
         )
 
-    last = samples[-1]
-    return tuple(samples), True, last.active, last.matches_invoker, last.invoker_connected
+    # AX collection can take longer than a sample interval. Label the final node
+    # after the timed window and require that the live node still matches it.
+    cap = snapshot(page, stage="closed", caps=caps)
+    try:
+        active = cap.observation.active
+        recorder.check(stage="final")
+        budget.check_time(stage="final")
+        if not _handles_equal(page, sample_handles[-1], _active_handle(page, handle_pool)):
+            raise BrowserBoundaryError(
+                "Focus changed during final accessible identity check",
+                stage="final",
+                code="identity-unstable",
+            )
+        if active == "other":
+            raise BrowserBoundaryError(
+                "Final focus has no supported semantic identity",
+                stage="final",
+                code="unsupported-target",
+            )
+    finally:
+        cap.dispose()
+    result_samples = tuple(
+        sample.model_copy(update={"active": active}) if matched else sample
+        for sample, matched in zip(samples, same_node, strict=True)
+    )
+    last = result_samples[-1]
+    return result_samples, True, active, last.matches_invoker, last.invoker_connected
 
 
 # ---------------------------------------------------------------------------
@@ -1027,6 +1079,7 @@ def execute(
     require_subject_binding: bool | None = None,
     settle_after_close: bool = True,
     trace_sink: list[ExecutionTrace] | None = None,
+    boundary_check: Callable[[TraceStage], None] | None = None,
 ) -> KeyboardExecutionResult:
     """Execute a validated bounded physical-key prefix with stage and fault guards."""
     active_cache = cache if cache is not None else SnapshotCache()
@@ -1075,7 +1128,7 @@ def execute(
         else (eff_subject_hint is not None or expected_subject_proof is not None)
     )
 
-    recorder = PageFaultRecorder(page).attach()
+    recorder = PageFaultRecorder(page, boundary_check).attach()
     pool: list[Any] = []
     events: list[TraceEvent] = []
     seq_ref: list[int] = [0]
@@ -1088,6 +1141,7 @@ def execute(
     nav_visited: list[Any] = []
     dismiss_visited: list[Any] = []
     open_dialog_name: ShortText | None = None
+    bound_dialog_handle: Any | None = None
     open_subject_binding: SubjectBinding | None = None
     reached_stage: TraceStage = "initial"
     final_active: SemanticTarget | SentinelKind | None = None
@@ -1211,18 +1265,11 @@ def execute(
 
                 target_to_activate = expected_trigger or last_before_target
                 if target_to_activate is None:
-                    cap_act = snapshot(page, stage="initial", caps=caps)
-                    try:
-                        if isinstance(cap_act.observation.active, SemanticTarget):
-                            target_to_activate = cap_act.observation.active
-                        else:
-                            raise BrowserBoundaryError(
-                                "Cannot activate off-target non-button focus",
-                                stage="activate",
-                                code="off-target-activation",
-                            )
-                    finally:
-                        cap_act.dispose()
+                    raise BrowserBoundaryError(
+                        "Activation requires a confirmed or explicitly grounded target",
+                        stage="activate",
+                        code="off-target-activation",
+                    )
 
                 res_trigger = resolve(
                     page, target_to_activate, stage="initial", caps=caps, require_enabled=True
@@ -1265,7 +1312,7 @@ def execute(
 
                 # Wait up to stage_wait_ms for exactly one visible modal dialog
                 current_stage = "open"
-                open_obs, _ = _poll_for_modal_open(
+                open_obs, bound_dialog_handle = _poll_for_modal_open(
                     page,
                     caps=caps,
                     budget=active_budget,
@@ -1273,6 +1320,7 @@ def execute(
                     subject_hint=eff_subject_hint,
                     known_subjects=known_subjects,
                 )
+                pool.append(bound_dialog_handle)
                 open_dialog_name = open_obs.dialog
                 open_subject_binding = open_obs.subject_binding
                 inv_conn_open = bool(
@@ -1376,6 +1424,13 @@ def execute(
 
             if step.phase == "inside":
                 current_stage = "dismiss"
+                _probe_stage_state(
+                    page,
+                    stage="open",
+                    invoker_handle=None,
+                    caps=caps,
+                    bound_dialog_handle=bound_dialog_handle,
+                )
                 if step.op == "tab_until":
                     assert step.target is not None
                     res_in = tab_until(
@@ -1392,6 +1447,7 @@ def execute(
                         invoker_handle=invoker_handle,
                         subject_hint=eff_subject_hint,
                         known_subjects=known_subjects,
+                        bound_dialog_handle=bound_dialog_handle,
                     )
                     last_inside_target = res_in.target
                     reached_stage = "open"
@@ -1456,6 +1512,7 @@ def execute(
                     caps=caps,
                     subject_hint=eff_subject_hint,
                     known_subjects=known_subjects,
+                    bound_dialog_handle=bound_dialog_handle,
                 )
                 if not dismiss_obs.inside_dialog:
                     raise BrowserBoundaryError(
@@ -1463,18 +1520,24 @@ def execute(
                         stage="dismiss",
                         code="focus-not-inside-dialog",
                     )
+                if (
+                    dismiss_obs.dialog != open_dialog_name
+                    or dismiss_obs.subject_binding != open_subject_binding
+                ):
+                    raise BrowserBoundaryError(
+                        "Opened modal semantics changed before dismissal",
+                        stage="dismiss",
+                        code="identity-unstable",
+                    )
 
                 if step.key in _ACTIVATION_KEYS:
                     target_dismiss = expected_dismiss_target or last_inside_target
                     if target_dismiss is None:
-                        if isinstance(dismiss_obs.active, SemanticTarget):
-                            target_dismiss = dismiss_obs.active
-                        else:
-                            raise BrowserBoundaryError(
-                                "Cannot dismiss off-target non-button focus inside modal",
-                                stage="dismiss",
-                                code="off-target-activation",
-                            )
+                        raise BrowserBoundaryError(
+                            "Dismissal requires a confirmed or explicitly grounded target",
+                            stage="dismiss",
+                            code="off-target-activation",
+                        )
                     if (
                         target_dismiss.anchor is None
                         or target_dismiss.anchor.kind != "dialog_name"
@@ -1583,15 +1646,35 @@ def execute(
                     reached_stage = "final"
 
         # Produce fresh bounded observation at reached stage cleanly
+        end_stage = {
+            "open": "open",
+            "closed": "closed",
+            "final": "closed",
+        }.get(reached_stage, "initial")
         cap_end = snapshot(
             page,
-            stage=("open" if reached_stage == "open" else "auto"),
+            stage=end_stage,
             cache=active_cache,
             caps=caps,
             subject_hint=eff_subject_hint,
             known_subjects=known_subjects,
         )
         try:
+            recorder.check(stage=reached_stage)
+            active_budget.check_time(stage=reached_stage)
+            if reached_stage == "open" and (
+                cap_end.dialog_handle is None
+                or not _handles_equal(page, bound_dialog_handle, cap_end.dialog_handle)
+            ):
+                raise BrowserBoundaryError(
+                    "The opened modal was replaced", stage="open", code="identity-unstable"
+                )
+            if reached_stage == "final" and cap_end.observation.active != final_active:
+                raise BrowserBoundaryError(
+                    "Focus changed before the terminal observation",
+                    stage="final",
+                    code="identity-unstable",
+                )
             end_obs = cap_end.observation
         finally:
             cap_end.dispose()

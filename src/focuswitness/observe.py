@@ -749,16 +749,6 @@ def _inspect_visible_dialogs(
         snap_text = item.aria_snapshot().strip()
         first_line = snap_text.splitlines()[0] if snap_text else ""
         parsed_name = _parse_aria_dialog_name(first_line)
-        if not parsed_name:
-            ax_match = next(
-                (
-                    _ax_str(ax_n.get("name"))
-                    for ax_n in active_ax_dialogs
-                    if _ax_str(ax_n.get("name"))
-                ),
-                "",
-            )
-            parsed_name = ax_match
         clean_name, err_reason = _clean_short_name(parsed_name)
         if clean_name is None:
             _safe_dispose(handle)
@@ -788,9 +778,20 @@ def _inspect_visible_dialogs(
     exact_dlg_loc = page.get_by_role("dialog", name=dlg_name, exact=True)
     exact_visible = _filter_visible_locator_elements(page, exact_dlg_loc)
     exact_count = len(exact_visible)
-    for _, h, _ in exact_visible:
-        _safe_dispose(h)
-    if exact_count != 1:
+    try:
+        matches_handle = exact_count == 1 and bool(
+            page.evaluate(
+                "([expected, found]) => expected === found", [handle, exact_visible[0][1]]
+            )
+        )
+    finally:
+        for _, h, _ in exact_visible:
+            _safe_dispose(h)
+    matching_ax_names = sum(
+        normalize_accessible_name(_ax_str(node.get("name"))) == dlg_name
+        for node in active_ax_dialogs
+    )
+    if not matches_handle or matching_ax_names != 1:
         _safe_dispose(handle)
         raise BrowserBoundaryError(
             f"Dialog exact locator disagreement (count={exact_count})",
@@ -1409,6 +1410,12 @@ def resolve(
         resolved_stage: ObservationStage = (
             ("open" if visible_dlg_count == 1 else "initial") if stage == "auto" else stage
         )
+        if resolved_stage != "open" and visible_dlg_count:
+            raise BrowserBoundaryError(
+                "Cannot resolve a background control while a modal is open",
+                stage=resolved_stage,
+                code="preexisting-dialog" if resolved_stage == "initial" else "dialog-not-closed",
+            )
         if resolved_stage == "open" and visible_dlg_count == 0:
             raise BrowserBoundaryError(
                 "No visible modal dialog is open",

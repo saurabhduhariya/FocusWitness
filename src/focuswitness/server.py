@@ -59,6 +59,7 @@ class RegisteredServer:
     tree_hash: str
     role: ServerRole
     snapshot: BuildSnapshot
+    csp_header: str = build_csp_header()
 
 
 class StaticServerRegistry:
@@ -89,7 +90,15 @@ class StaticServerRegistry:
         expected_tree_hash: str | None = None,
     ) -> RegisteredServer:
         """Verify URL targets an active registered loopback server and optional tree hash."""
-        parsed = urlsplit(url)
+        try:
+            parsed = urlsplit(url)
+            port = parsed.port
+        except ValueError as exc:
+            raise PolicyViolationError(
+                "Registered server URL is malformed",
+                stage="intake",
+                code="scope-denied",
+            ) from exc
         if parsed.scheme != "http" or parsed.username is not None or parsed.password is not None:
             raise PolicyViolationError(
                 "Registered server URL must be plain http without credentials",
@@ -102,13 +111,13 @@ class StaticServerRegistry:
                 stage="intake",
                 code="scope-denied",
             )
-        if parsed.hostname != "127.0.0.1" or parsed.port is None:
+        if parsed.hostname != "127.0.0.1" or port is None:
             raise PolicyViolationError(
                 "Registered server URL must target numeric 127.0.0.1 with explicit port",
                 stage="intake",
                 code="scope-denied",
             )
-        origin = f"http://127.0.0.1:{parsed.port}"
+        origin = f"http://127.0.0.1:{port}"
         with self._lock:
             entry = self._by_origin.get(origin)
         if entry is None:
@@ -331,6 +340,7 @@ class SnapshotHttpServer:
                         tree_hash=self.snapshot.manifest.tree_hash,
                         role=self.role,
                         snapshot=self.snapshot,
+                        csp_header=self.csp_header,
                     )
                 )
             except Exception:

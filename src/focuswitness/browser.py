@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import selectors
 import signal
 import subprocess
@@ -14,21 +15,28 @@ import uuid
 from collections.abc import Mapping
 from typing import Annotated, Any, Literal
 
-from pydantic import Discriminator, Field, StrictBool, Tag
+from pydantic import Discriminator, Field, StrictBool, Tag, model_validator
 
 from focuswitness.config import DEFAULT_CAPS, RuntimeCaps
 from focuswitness.contracts import (
     AllowedKey,
+    Anchor,
+    BrowserObservation,
+    BuildManifest,
     CanonicalModel,
+    ExecutionTrace,
+    ExpectedBehavior,
     NonNegInt,
-    PosInt,
-    RelativeAssetPath,
-    Sha256Hex,
+    SemanticTarget,
     ShortText,
     Slug,
     StrictLiteralTrue,
     Token,
+    TraceStage,
+    TryPathArgs,
+    Uuid4Str,
     canonical_json_bytes,
+    sha256_bytes,
     validate_model_json,
 )
 from focuswitness.errors import (
@@ -39,7 +47,9 @@ from focuswitness.errors import (
     PolicyViolationError,
     sanitize_summary,
 )
-from focuswitness.server import StaticServerRegistry
+from focuswitness.keyboard import ExecutionBudget, execute
+from focuswitness.observe import SnapshotCache, snapshot
+from focuswitness.server import StaticServerRegistry, build_csp_header
 
 MAX_IPC_LINE_BYTES: int = 65_536
 WORKER_SHUTDOWN_GRACE_S: float = 1.5
@@ -58,7 +68,6 @@ _ALLOWED_WORKER_ENV_VARS: tuple[str, ...] = (
     "DBUS_SESSION_BUS_ADDRESS",
     "DISPLAY",
     "WAYLAND_DISPLAY",
-    "PYTHONPATH",
 )
 
 
@@ -71,10 +80,38 @@ class OpenSessionRequest(CanonicalModel):
     op: Literal["open_session"] = "open_session"
     session_id: Token
     origin: str
-    entry: RelativeAssetPath
-    allowed_paths: tuple[RelativeAssetPath, ...]
-    tree_hash: Sha256Hex
-    startup_timeout_ms: PosInt
+    manifest: BuildManifest
+    csp_header: str
+    caps: RuntimeCaps
+
+    @model_validator(mode="after")
+    def _validate_boundary(self) -> OpenSessionRequest:
+        if (
+            not re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", self.origin)
+            or int(self.origin.rsplit(":", 1)[1]) > 65535
+        ):
+            raise ValueError("Worker origin must be a numeric IPv4 loopback address and port")
+        if self.csp_header not in (build_csp_header(), build_csp_header(allow_inline_assets=True)):
+            raise ValueError("Unapproved worker CSP")
+        if (
+            len(self.manifest.assets) > self.caps.max_build_assets
+            or sum(asset.size for asset in self.manifest.assets) > self.caps.max_build_bytes
+        ):
+            raise ValueError("Manifest exceeds worker build budget")
+        return self
+
+
+class ObserveRequest(CanonicalModel):
+    op: Literal["observe"] = "observe"
+    cursor: Token | None = None
+    subject_hint: ShortText | None = None
+
+
+class ExecutePrefixRequest(CanonicalModel):
+    op: Literal["execute_prefix"] = "execute_prefix"
+    prefix: TryPathArgs
+    expected: ExpectedBehavior
+    run_id: Uuid4Str | None = None
 
 
 class InspectSessionRequest(CanonicalModel):
@@ -108,6 +145,8 @@ def _op_discriminator(value: Any) -> str | None:
 WorkerRequest = Annotated[
     Annotated[OpenSessionRequest, Tag("open_session")]
     | Annotated[InspectSessionRequest, Tag("inspect_session")]
+    | Annotated[ObserveRequest, Tag("observe")]
+    | Annotated[ExecutePrefixRequest, Tag("execute_prefix")]
     | Annotated[PressKeyRequest, Tag("press_key")]
     | Annotated[CloseSessionRequest, Tag("close_session")]
     | Annotated[ShutdownRequest, Tag("shutdown")],
@@ -149,6 +188,21 @@ class KeyPressedResponse(CanonicalModel):
     dialog_count: NonNegInt
 
 
+class ObservedResponse(CanonicalModel):
+    op: Literal["observed"] = "observed"
+    observation: BrowserObservation
+
+
+class PrefixExecutedResponse(CanonicalModel):
+    op: Literal["prefix_executed"] = "prefix_executed"
+    observation: BrowserObservation
+    trace: ExecutionTrace
+    reached_stage: TraceStage
+    matches_invoker: StrictBool | None = None
+    invoker_connected: StrictBool | None = None
+    physical_keys_used: NonNegInt
+
+
 class SessionClosedResponse(CanonicalModel):
     op: Literal["session_closed"] = "session_closed"
     clean: StrictLiteralTrue = True
@@ -164,11 +218,14 @@ class WorkerErrorResponse(CanonicalModel):
     failure: Failure
     faults: tuple[Slug, ...] = ()
     blocked_requests: tuple[str, ...] = ()
+    partial_trace: ExecutionTrace | None = None
 
 
 WorkerResponse = Annotated[
     Annotated[SessionOpenedResponse, Tag("session_opened")]
     | Annotated[InspectSessionResponse, Tag("session_inspected")]
+    | Annotated[ObservedResponse, Tag("observed")]
+    | Annotated[PrefixExecutedResponse, Tag("prefix_executed")]
     | Annotated[KeyPressedResponse, Tag("key_pressed")]
     | Annotated[SessionClosedResponse, Tag("session_closed")]
     | Annotated[ShutdownResponse, Tag("shutdown_ack")]
@@ -357,7 +414,7 @@ class BrowserWorkerClient:
                 env=_sanitized_worker_env(self._extra_env),
             )
         except Exception as exc:
-            for fd in (req_r, req_w, resp_r, resp_w):
+            for fd in (req_w, resp_r):
                 try:
                     os.close(fd)
                 except OSError:
@@ -459,10 +516,9 @@ class BrowserWorkerClient:
             req = OpenSessionRequest(
                 session_id=sid,
                 origin=reg.origin,
-                entry=reg.snapshot.build_ref.entry,
-                allowed_paths=tuple(a.path for a in reg.snapshot.manifest.assets),
-                tree_hash=reg.tree_hash,
-                startup_timeout_ms=self._caps.startup_timeout_ms,
+                manifest=reg.snapshot.manifest,
+                csp_header=reg.csp_header,
+                caps=self._caps,
             )
             timeout_s = (self._caps.startup_timeout_ms / 1000.0) + 10.0
             resp = self._rpc(req, timeout_s=timeout_s, cancel_event=cancel_event)
@@ -477,6 +533,67 @@ class BrowserWorkerClient:
                 )
             self._session_active = True
             return resp
+
+    def _guarded_session_rpc(
+        self,
+        request: ObserveRequest | ExecutePrefixRequest,
+        *,
+        timeout_s: float,
+        cancel_event: threading.Event | None,
+    ) -> WorkerResponse:
+        with self._lock:
+            if not self._session_active:
+                raise BrowserBoundaryError(
+                    "No active browser session", stage="initial", code="application-error"
+                )
+            if cancel_event is not None and cancel_event.is_set():
+                raise BrowserBoundaryError(
+                    "Browser operation cancelled", stage="initial", code="user-cancelled"
+                )
+            resp = self._rpc(request, timeout_s=timeout_s, cancel_event=cancel_event)
+            if isinstance(resp, WorkerErrorResponse):
+                error = BrowserBoundaryError(resp.failure)
+                error.partial_trace = resp.partial_trace  # type: ignore[attr-defined]
+                raise error
+            return resp
+
+    def observe(
+        self,
+        *,
+        cursor: str | None = None,
+        subject_hint: str | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> BrowserObservation:
+        response = self._guarded_session_rpc(
+            ObserveRequest(cursor=cursor, subject_hint=subject_hint),
+            timeout_s=self._caps.stage_wait_ms / 1000.0 + 3.0,
+            cancel_event=cancel_event,
+        )
+        if not isinstance(response, ObservedResponse):
+            raise BrowserBoundaryError(
+                "Invalid observation response", stage="initial", code="invalid-output"
+            )
+        return response.observation
+
+    def execute_prefix(
+        self,
+        prefix: TryPathArgs,
+        *,
+        expected: ExpectedBehavior,
+        run_id: str | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> PrefixExecutedResponse:
+        """Run the bounded interpreter in the isolated worker with a host-confirmed expectation."""
+        response = self._guarded_session_rpc(
+            ExecutePrefixRequest(prefix=prefix, expected=expected, run_id=run_id),
+            timeout_s=self._caps.path_wall_timeout_ms / 1000.0 + 1.0,
+            cancel_event=cancel_event,
+        )
+        if not isinstance(response, PrefixExecutedResponse):
+            raise BrowserBoundaryError(
+                "Invalid keyboard response", stage="initial", code="invalid-output"
+            )
+        return response
 
     def inspect_session(
         self,
@@ -568,21 +685,21 @@ class BrowserWorkerClient:
         if proc is None:
             return
         try:
-            if proc.poll() is None:
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                try:
-                    proc.wait(timeout=0.5)
-                except subprocess.TimeoutExpired:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    proc.wait(timeout=1.0)
-            else:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
                 proc.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                pass
+            # The Python leader may already have crashed while its group still
+            # contains browser or driver processes.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=1.0)
         except OSError:
             pass
 
@@ -643,8 +760,12 @@ class _WorkerSessionState:
     def __init__(self, browser: Any, req: OpenSessionRequest) -> None:
         self.browser = browser
         self.req = req
-        self.entry_url = f"{req.origin}/{req.entry}"
-        self.allowed_urls = frozenset(f"{req.origin}/{p}" for p in req.allowed_paths)
+        self.entry_url = f"{req.origin}/{req.manifest.entry}"
+        self.allowed_assets = {f"{req.origin}/{asset.path}": asset for asset in req.manifest.assets}
+        self.allowed_urls = frozenset(self.allowed_assets)
+        self.observation_cache = SnapshotCache(attempt_id=req.session_id)
+        self.keyboard_budget = ExecutionBudget(caps=req.caps)
+        self.observation_count = 0
         self.initial_nav_completed = False
         self.context: Any = None
         self.page: Any = None
@@ -655,7 +776,7 @@ class _WorkerSessionState:
     def add_fault(self, code: FailureCode, detail: str | None = None) -> None:
         if code not in self.faults:
             self.faults.append(code)
-        if detail:
+        if detail and len(self.blocked_requests) < 32:
             self.blocked_requests.append(sanitize_summary(detail, max_len=120))
 
     def first_violation(self) -> WorkerErrorResponse | None:
@@ -693,6 +814,7 @@ class _WorkerSessionState:
         self.context.route("**/*", self._handle_route)
 
         self.page = self.context.new_page()
+        self.page.set_default_timeout(self.req.caps.stage_wait_ms)
         self.page.on("pageerror", self._on_pageerror)
         self.page.on("crash", self._on_crash)
         self.page.on("popup", self._on_popup)
@@ -706,7 +828,9 @@ class _WorkerSessionState:
         self.page.on("console", self._on_console)
 
         try:
-            self.page.goto(self.entry_url, wait_until="load", timeout=self.req.startup_timeout_ms)
+            self.page.goto(
+                self.entry_url, wait_until="load", timeout=self.req.caps.startup_timeout_ms
+            )
         except Exception as exc:
             err = self.first_violation()
             if err is not None:
@@ -735,7 +859,7 @@ class _WorkerSessionState:
             )
 
         # Wait for load completion and visible main content within remaining startup budget
-        deadline = t0 + (self.req.startup_timeout_ms / 1000.0)
+        deadline = t0 + (self.req.caps.startup_timeout_ms / 1000.0)
         readiness = self._poll_readiness(deadline)
         if not readiness["ready_complete"] or not readiness["main_visible"]:
             raise BrowserBoundaryError(
@@ -855,7 +979,83 @@ class _WorkerSessionState:
             worker_env_has_secrets=has_secrets,
         )
 
+    def check_boundary(self, stage: TraceStage) -> None:
+        violation = self.first_violation()
+        if violation is not None:
+            raise BrowserBoundaryError(violation.failure.model_copy(update={"stage": stage}))
+
+    def observe(self, request: ObserveRequest) -> ObservedResponse:
+        self.check_boundary("initial")
+        if request.cursor is not None:
+            return ObservedResponse(
+                observation=self.observation_cache.page_by_cursor(request.cursor)
+            )
+        if self.observation_count >= self.req.caps.max_tool_calls:
+            raise BrowserBoundaryError(
+                "Observation budget exhausted", stage="initial", code="budget-exhausted"
+            )
+        self.observation_count += 1
+        cap = snapshot(
+            self.page,
+            cache=self.observation_cache,
+            caps=self.req.caps,
+            subject_hint=request.subject_hint,
+        )
+        try:
+            self.check_boundary("initial")
+            return ObservedResponse(observation=cap.observation)
+        finally:
+            cap.dispose()
+
+    def execute_prefix(self, request: ExecutePrefixRequest) -> PrefixExecutedResponse:
+        self.check_boundary("initial")
+        expected = request.expected
+        activation = (
+            ("Enter", "Space") if expected.activation == "either" else (expected.activation,)
+        )
+        if expected.dismissal == "escape":
+            dismissal, dismiss_target = ("Escape",), None
+        elif expected.dismiss_name and expected.dialog_name:
+            dismissal = ("Enter", "Space")
+            dismiss_target = SemanticTarget(
+                role="button",
+                name=expected.dismiss_name,
+                anchor=Anchor(kind="dialog_name", name=expected.dialog_name),
+            )
+        else:
+            # An incomplete prefix can discover controls without activating one.
+            dismissal, dismiss_target = (), None
+        result = execute(
+            self.page,
+            request.prefix.actions,
+            caps=self.req.caps,
+            cache=self.observation_cache,
+            budget=self.keyboard_budget,
+            expected_trigger=SemanticTarget(
+                role="button",
+                name=expected.trigger_name,
+                anchor=expected.subject,
+            ),
+            activation_allowed=activation,
+            dismissal_allowed=dismissal,
+            expected_dismiss_target=dismiss_target,
+            expected_dialog_name=expected.dialog_name,
+            run_id=request.run_id,
+            build_hash=self.req.manifest.tree_hash,
+            context_id=self.req.session_id,
+            boundary_check=self.check_boundary,
+        )
+        return PrefixExecutedResponse(
+            observation=result.observation,
+            trace=result.trace,
+            reached_stage=result.reached_stage,
+            matches_invoker=result.matches_invoker,
+            invoker_connected=result.invoker_connected,
+            physical_keys_used=result.physical_keys_used,
+        )
+
     def press_key(self, key: AllowedKey, *, settle_ms: int) -> KeyPressedResponse:
+        self.check_boundary("initial")
         self.page.keyboard.press(key)
         if settle_ms > 0:
             self.page.wait_for_timeout(settle_ms)
@@ -933,7 +1133,7 @@ class _WorkerSessionState:
         try:
             resp = route.fetch(
                 max_redirects=0,
-                timeout=float(self.req.startup_timeout_ms),
+                timeout=float(self.req.caps.startup_timeout_ms),
             )
         except Exception as exc:
             self.add_fault("document-not-ready", f"FETCH_ERR {url}: {type(exc).__name__}")
@@ -956,7 +1156,32 @@ class _WorkerSessionState:
                 route.abort()
             return
         try:
-            route.fulfill(response=resp)
+            asset = self.allowed_assets[url]
+            if (
+                status != 200
+                or resp.headers.get("content-type") != asset.mime
+                or resp.headers.get("content-length") != str(asset.size)
+            ):
+                self.add_fault("integrity-error", "Served asset headers disagree with the snapshot")
+                route.abort()
+                return
+            body = resp.body()
+            if len(body) != asset.size or sha256_bytes(body) != asset.sha256:
+                self.add_fault("integrity-error", "Served asset bytes disagree with the snapshot")
+                route.abort()
+                return
+            route.fulfill(
+                status=200,
+                body=body,
+                headers={
+                    "content-type": asset.mime,
+                    "content-security-policy": self.req.csp_header,
+                    "x-content-type-options": "nosniff",
+                    "cache-control": "no-store",
+                    "referrer-policy": "no-referrer",
+                    "cross-origin-resource-policy": "same-origin",
+                },
+            )
         finally:
             try:
                 resp.dispose()
@@ -1084,7 +1309,7 @@ def _run_worker_loop(req_fd: int, resp_fd: int) -> int:
                     if browser is None:
                         browser = playwright.chromium.launch(
                             chromium_sandbox=True,
-                            timeout=max(5_000, req.startup_timeout_ms + 5_000),
+                            timeout=max(5_000, req.caps.startup_timeout_ms + 5_000),
                         )
                     session = _WorkerSessionState(browser, req)
                     opened = session.start()
@@ -1116,46 +1341,38 @@ def _run_worker_loop(req_fd: int, resp_fd: int) -> int:
                     )
                 continue
 
-            if isinstance(req, InspectSessionRequest):
-                if session is None:
-                    _write_pipe_line(
-                        resp_fd, _worker_error("application-error", "No active session")
-                    )
-                    continue
-                try:
-                    _write_pipe_line(resp_fd, session.inspect(req.probe_kind))
-                except FocusWitnessError as exc:
-                    _write_pipe_line(
-                        resp_fd,
-                        WorkerErrorResponse(
-                            failure=exc.failure,
-                            faults=tuple(session.faults),  # type: ignore[arg-type]
-                            blocked_requests=tuple(session.blocked_requests),
-                        ),
-                    )
+            if session is None:
+                _write_pipe_line(resp_fd, _worker_error("application-error", "No active session"))
                 continue
+            try:
+                if isinstance(req, InspectSessionRequest):
+                    result = session.inspect(req.probe_kind)
+                elif isinstance(req, ObserveRequest):
+                    result = session.observe(req)
+                elif isinstance(req, ExecutePrefixRequest):
+                    result = session.execute_prefix(req)
+                else:
+                    result = session.press_key(req.key, settle_ms=req.settle_ms)
+                _write_pipe_line(resp_fd, result)
+            except FocusWitnessError as exc:
+                _write_pipe_line(
+                    resp_fd,
+                    WorkerErrorResponse(
+                        failure=exc.failure,
+                        faults=tuple(session.faults),
+                        blocked_requests=tuple(session.blocked_requests),
+                        partial_trace=getattr(exc, "partial_trace", None),
+                    ),
+                )
+            except Exception as exc:
+                _write_pipe_line(
+                    resp_fd,
+                    session.first_violation()
+                    or _worker_error(
+                        "application-error", f"Browser operation failed: {type(exc).__name__}"
+                    ),
+                )
 
-            if isinstance(req, PressKeyRequest):
-                if session is None:
-                    _write_pipe_line(
-                        resp_fd, _worker_error("application-error", "No active session")
-                    )
-                    continue
-                try:
-                    _write_pipe_line(
-                        resp_fd,
-                        session.press_key(req.key, settle_ms=req.settle_ms),
-                    )
-                except FocusWitnessError as exc:
-                    _write_pipe_line(
-                        resp_fd,
-                        WorkerErrorResponse(
-                            failure=exc.failure,
-                            faults=tuple(session.faults),  # type: ignore[arg-type]
-                            blocked_requests=tuple(session.blocked_requests),
-                        ),
-                    )
-                continue
     finally:
         if session is not None:
             session.close()

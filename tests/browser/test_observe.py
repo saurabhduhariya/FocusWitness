@@ -1081,3 +1081,23 @@ def test_lifecycle_h2_groups_stage_guards_quoted_dialog_and_child_frame_refusal(
     with pytest.raises(BrowserBoundaryError) as exc_frm:
         snapshot(page)
     assert exc_frm.value.failure.code == "blocked-request"
+
+
+def test_dialog_name_and_resolution_are_bound_to_the_actual_modal(page: Page) -> None:
+    page.set_content(
+        '<button>Outside</button><div role="dialog" aria-label="Unrelated"><button>Other</button></div>'
+        '<div role="dialog" aria-modal="true"><button>Cancel</button></div>'
+    )
+    with pytest.raises(BrowserBoundaryError) as unnamed:
+        snapshot(page, stage="open")
+    assert unnamed.value.failure.code == "unsupported-target"
+
+    page.set_content(
+        '<button>Outside</button><div role="dialog" aria-modal="true" aria-label="Exact">'
+        "<button>Cancel</button></div>"
+    )
+    outside = SemanticTarget(role="button", name="Outside")
+    for stage, code in (("initial", "preexisting-dialog"), ("closed", "dialog-not-closed")):
+        with pytest.raises(BrowserBoundaryError) as blocked:
+            resolve(page, outside, stage=stage)
+        assert blocked.value.failure.code == code

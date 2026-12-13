@@ -14,15 +14,18 @@ from typing import Any
 import pytest
 from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
+from focuswitness.browser import BrowserWorkerClient
 from focuswitness.config import RuntimeCaps
 from focuswitness.contracts import (
     ActionPlan,
     Anchor,
     CompiledNavigationAction,
     ExecutionTrace,
+    ExpectedBehavior,
     IntakeBuildInput,
     KeyboardAction,
     SemanticTarget,
+    TryPathArgs,
     validate_model_json,
 )
 from focuswitness.errors import (
@@ -974,3 +977,90 @@ def test_modal_focus_miss_reopen_settle_js_alert_group_plan_and_midflight_cancel
             assert exc_mid.value.failure.code == "user-cancelled"
         finally:
             timer.cancel()
+
+
+def test_replacement_modal_with_identical_semantics_blocks_dismissal(page: Page) -> None:
+    page.set_content(
+        _doc_html(
+            '<table aria-label="Bookings"><tbody>'
+            '<tr><th scope="row">Delta</th><td><button id="edit">Edit</button></td></tr>'
+            '</tbody></table><dialog aria-label="Edit booking"><h2>Delta</h2>'
+            "<button>Details</button><button>Cancel</button></dialog>",
+            script="""
+              const original = document.querySelector('dialog');
+              document.getElementById('edit').addEventListener('click', () => original.showModal());
+              original.addEventListener('keydown', (event) => {
+                if (event.key !== 'Tab') return;
+                event.preventDefault();
+                const replacement = original.cloneNode(true);
+                replacement.removeAttribute('open');
+                original.replaceWith(replacement);
+                replacement.showModal();
+                replacement.querySelector('button:last-child').focus();
+              });
+            """,
+        )
+    )
+    opener = SemanticTarget(
+        role="button", name="Edit", anchor=Anchor(kind="row_header", name="Delta")
+    )
+    with pytest.raises(BrowserBoundaryError) as exc:
+        execute(
+            page,
+            [
+                CompiledNavigationAction(op="tab_until", target=opener),
+                KeyboardAction(op="key", key="Enter"),
+                KeyboardAction(op="key", key="Tab"),
+                KeyboardAction(op="key", key="Escape"),
+            ],
+            expected_trigger=opener,
+            expected_dialog_name="Edit booking",
+        )
+    assert exc.value.failure.code == "identity-unstable"
+    assert page.get_by_role("dialog", name="Edit booking").is_visible()
+    assert "Escape" not in [event.key for event in exc.value.partial_trace.events]
+
+
+def test_isolated_worker_uses_grounded_observation_and_bounded_keyboard() -> None:
+    registry = StaticServerRegistry()
+    build = snapshot_build("fixtures/heldout/h2-reference", project_root=REPO_ROOT)
+    expected = ExpectedBehavior(
+        subject=Anchor(kind="row_header", name="Spruce"),
+        trigger_name="Configure",
+        activation="Enter",
+        dialog_name="Configure slot",
+        dismissal="button",
+        dismiss_name="Close",
+        return_rule="invoker",
+        confirmed_at="2026-12-13T10:00:00Z",
+    )
+    with SnapshotHttpServer(build, registry=registry), BrowserWorkerClient() as worker:
+        (origin,) = registry.active_origins()
+        entry_url = f"{origin}/{build.manifest.entry}"
+        worker.open_session(entry_url, registry=registry)
+        obs = worker.observe()
+        ref = next(c.id for c in obs.controls if c.target.anchor == expected.subject)
+        prefix = TryPathArgs(
+            actions=(
+                KeyboardAction(op="tab_until", ref=ref),
+                KeyboardAction(op="key", key="Enter"),
+                KeyboardAction(op="key", key="Tab"),
+                KeyboardAction(op="key", key="Space"),
+            )
+        )
+        result = worker.execute_prefix(prefix, expected=expected)
+        assert result.trace.build_hash == build.manifest.tree_hash
+        assert result.trace.complete and result.reached_stage == "final"
+        assert result.observation.stage == "closed"
+        assert result.matches_invoker
+        assert [event.key for event in result.trace.events if event.key] == [
+            "Tab",
+            "Tab",
+            "Enter",
+            "Tab",
+            "Space",
+        ]
+        worker.open_session(entry_url, registry=registry)
+        with pytest.raises(BrowserBoundaryError) as stale:
+            worker.execute_prefix(prefix, expected=expected)
+        assert stale.value.failure.code == "stale-ref"

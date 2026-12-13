@@ -58,9 +58,15 @@ class BuildSnapshot:
 
     def verify_integrity(self) -> None:
         """Verify stored asset bytes still match manifest sizes and SHA-256 digests."""
-        if len(self.assets) != len(self.manifest.assets):
+        if (
+            len(self.assets) != len(self.manifest.assets)
+            or self.build_ref.asset_count != len(self.manifest.assets)
+            or self.build_ref.entry != self.manifest.entry
+            or self.build_ref.tree_hash != self.manifest.tree_hash
+            or self.total_bytes != sum(entry.size for entry in self.manifest.assets)
+        ):
             raise IntegrityError(
-                "Snapshot asset count mismatches manifest",
+                "Snapshot metadata disagrees with its manifest",
                 stage="intake",
                 code="integrity-error",
             )
@@ -72,9 +78,15 @@ class BuildSnapshot:
                     stage="intake",
                     code="integrity-error",
                 )
-            if asset.size != len(asset.data) or asset.size != entry.size:
+            if (
+                asset.path != entry.path
+                or asset.mime != entry.mime
+                or type(asset.data) is not bytes
+                or asset.size != len(asset.data)
+                or asset.size != entry.size
+            ):
                 raise IntegrityError(
-                    f"Snapshot byte length mismatch for {entry.path}",
+                    f"Snapshot asset metadata or byte length mismatch for {entry.path}",
                     stage="intake",
                     code="integrity-error",
                 )
@@ -106,7 +118,9 @@ def _read_asset_nofollow(build_dir: Path, rel_path: str, *, max_bytes: int) -> b
     """Open and read a relative regular file inside build_dir without following symlinks."""
     parts = rel_path.split("/")
     dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    file_flags = os.O_RDONLY | os.O_NOFOLLOW
+    # An asset can be replaced between inventory and open. A FIFO must fail the
+    # regular-file check rather than blocking the snapshot reader at open().
+    file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
     try:
         cur_fd = os.open(build_dir, dir_flags)
