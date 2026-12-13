@@ -24,8 +24,10 @@ from focuswitness.contracts import (
     BrowserObservation,
     BuildManifest,
     CanonicalModel,
+    CompiledNavigationAction,
     ExecutionTrace,
     ExpectedBehavior,
+    KeyboardAction,
     NonNegInt,
     SemanticTarget,
     ShortText,
@@ -109,9 +111,17 @@ class ObserveRequest(CanonicalModel):
 
 class ExecutePrefixRequest(CanonicalModel):
     op: Literal["execute_prefix"] = "execute_prefix"
-    prefix: TryPathArgs
+    prefix: TryPathArgs | None = None
+    resolved_actions: tuple[CompiledNavigationAction | KeyboardAction, ...] | None = None
     expected: ExpectedBehavior
     run_id: Uuid4Str | None = None
+    prior_cumulative_keys: Annotated[int, Field(ge=0, le=1000)] = 0
+
+    @model_validator(mode="after")
+    def _validate_prefix_payload(self) -> ExecutePrefixRequest:
+        if self.prefix is None and not self.resolved_actions:
+            raise ValueError("ExecutePrefixRequest requires prefix or resolved_actions")
+        return self
 
 
 class InspectSessionRequest(CanonicalModel):
@@ -191,6 +201,7 @@ class KeyPressedResponse(CanonicalModel):
 class ObservedResponse(CanonicalModel):
     op: Literal["observed"] = "observed"
     observation: BrowserObservation
+    pages: tuple[BrowserObservation, ...] = ()
 
 
 class PrefixExecutedResponse(CanonicalModel):
@@ -201,6 +212,7 @@ class PrefixExecutedResponse(CanonicalModel):
     matches_invoker: StrictBool | None = None
     invoker_connected: StrictBool | None = None
     physical_keys_used: NonNegInt
+    pages: tuple[BrowserObservation, ...] = ()
 
 
 class SessionClosedResponse(CanonicalModel):
@@ -557,13 +569,13 @@ class BrowserWorkerClient:
                 raise error
             return resp
 
-    def observe(
+    def observe_pages(
         self,
         *,
         cursor: str | None = None,
         subject_hint: str | None = None,
         cancel_event: threading.Event | None = None,
-    ) -> BrowserObservation:
+    ) -> ObservedResponse:
         response = self._guarded_session_rpc(
             ObserveRequest(cursor=cursor, subject_hint=subject_hint),
             timeout_s=self._caps.stage_wait_ms / 1000.0 + 3.0,
@@ -573,19 +585,40 @@ class BrowserWorkerClient:
             raise BrowserBoundaryError(
                 "Invalid observation response", stage="initial", code="invalid-output"
             )
-        return response.observation
+        return response
+
+    def observe(
+        self,
+        *,
+        cursor: str | None = None,
+        subject_hint: str | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> BrowserObservation:
+        return self.observe_pages(
+            cursor=cursor,
+            subject_hint=subject_hint,
+            cancel_event=cancel_event,
+        ).observation
 
     def execute_prefix(
         self,
-        prefix: TryPathArgs,
+        prefix: TryPathArgs | None = None,
         *,
+        resolved_actions: tuple[CompiledNavigationAction | KeyboardAction, ...] | None = None,
         expected: ExpectedBehavior,
         run_id: str | None = None,
+        prior_cumulative_keys: int = 0,
         cancel_event: threading.Event | None = None,
     ) -> PrefixExecutedResponse:
         """Run the bounded interpreter in the isolated worker with a host-confirmed expectation."""
         response = self._guarded_session_rpc(
-            ExecutePrefixRequest(prefix=prefix, expected=expected, run_id=run_id),
+            ExecutePrefixRequest(
+                prefix=prefix,
+                resolved_actions=resolved_actions,
+                expected=expected,
+                run_id=run_id,
+                prior_cumulative_keys=prior_cumulative_keys,
+            ),
             timeout_s=self._caps.path_wall_timeout_ms / 1000.0 + 1.0,
             cancel_event=cancel_event,
         )
@@ -1003,7 +1036,7 @@ class _WorkerSessionState:
         )
         try:
             self.check_boundary("initial")
-            return ObservedResponse(observation=cap.observation)
+            return ObservedResponse(observation=cap.observation, pages=cap.pages)
         finally:
             cap.dispose()
 
@@ -1015,19 +1048,32 @@ class _WorkerSessionState:
         )
         if expected.dismissal == "escape":
             dismissal, dismiss_target = ("Escape",), None
-        elif expected.dismiss_name and expected.dialog_name:
-            dismissal = ("Enter", "Space")
-            dismiss_target = SemanticTarget(
-                role="button",
-                name=expected.dismiss_name,
-                anchor=Anchor(kind="dialog_name", name=expected.dialog_name),
-            )
         else:
-            # An incomplete prefix can discover controls without activating one.
-            dismissal, dismiss_target = (), None
+            dismissal = ("Enter", "Space")
+            if expected.dismiss_name and expected.dialog_name:
+                dismiss_target = SemanticTarget(
+                    role="button",
+                    name=expected.dismiss_name,
+                    anchor=Anchor(kind="dialog_name", name=expected.dialog_name),
+                )
+            else:
+                dismiss_target = None
+
+        if request.prior_cumulative_keys > self.keyboard_budget.cumulative_keys_used:
+            self.keyboard_budget.cumulative_keys_used = request.prior_cumulative_keys
+
+        actions_to_run = (
+            request.resolved_actions
+            if request.resolved_actions is not None
+            else request.prefix.actions
+        )
+        assert actions_to_run is not None
+        subject_hint = (
+            expected.subject.name if expected.subject.kind in ("row_header", "group_name") else None
+        )
         result = execute(
             self.page,
-            request.prefix.actions,
+            actions_to_run,
             caps=self.req.caps,
             cache=self.observation_cache,
             budget=self.keyboard_budget,
@@ -1040,11 +1086,13 @@ class _WorkerSessionState:
             dismissal_allowed=dismissal,
             expected_dismiss_target=dismiss_target,
             expected_dialog_name=expected.dialog_name,
+            subject_hint=subject_hint,
             run_id=request.run_id,
             build_hash=self.req.manifest.tree_hash,
             context_id=self.req.session_id,
             boundary_check=self.check_boundary,
         )
+        pages = self.observation_cache.snapshot_pages(result.observation.snapshot_id)
         return PrefixExecutedResponse(
             observation=result.observation,
             trace=result.trace,
@@ -1052,6 +1100,7 @@ class _WorkerSessionState:
             matches_invoker=result.matches_invoker,
             invoker_connected=result.invoker_connected,
             physical_keys_used=result.physical_keys_used,
+            pages=pages,
         )
 
     def press_key(self, key: AllowedKey, *, settle_ms: int) -> KeyPressedResponse:

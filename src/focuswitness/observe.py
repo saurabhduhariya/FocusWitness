@@ -482,6 +482,10 @@ class SnapshotCache:
     def has_snapshot(self, snapshot_id: str) -> bool:
         return snapshot_id in self._snapshots
 
+    def snapshot_pages(self, snapshot_id: str) -> tuple[BrowserObservation, ...]:
+        snap = self._snapshots.get(snapshot_id)
+        return snap.pages if snap is not None else ()
+
 
 @dataclass(slots=True)
 class SnapshotCapture:
