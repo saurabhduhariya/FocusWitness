@@ -1,0 +1,348 @@
+{
+  "schema_version": 1,
+  "step": "3.1",
+  "recorded_at": "2026-12-13T09:35:11Z",
+  "environment": {
+    "platform": "Linux-7.3.8-zen1-1-zen-x86_64-with-glibc2.44",
+    "python": "3.11.18",
+    "playwright": "1.66.0",
+    "chromium": "160.0.8195.19",
+    "chromium_sandbox": true
+  },
+  "variant_count": 19,
+  "traces": [
+    {
+      "variant_id": "dev-candidate",
+      "build_root": "fixtures/dev/candidate",
+      "tree_hash": "65a21a060d04b73694ced3fa3d5bc592c1596a1aca49e47238cce4611354c5f0",
+      "resets_verified": 3,
+      "outcome": "FOCUS_MISMATCH",
+      "failed_stage": "final",
+      "reason": "wrong-focus",
+      "final_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "dev-reference",
+      "build_root": "fixtures/dev/reference",
+      "tree_hash": "6fdc2ff8bea7dbf507f1c413054a64c59e237d5a434c275684cdab6b8029eb0e",
+      "resets_verified": 3,
+      "outcome": "PASS",
+      "failed_stage": null,
+      "reason": "focus-restored",
+      "final_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "dev-group-candidate",
+      "build_root": "fixtures/dev/group-candidate",
+      "tree_hash": "c937f37af7eefea6777ff68aec7ddab4b4084139fe28025614b0f943f27eab79",
+      "resets_verified": 3,
+      "outcome": "FOCUS_MISMATCH",
+      "failed_stage": "final",
+      "reason": "wrong-focus",
+      "final_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "dev-group-reference",
+      "build_root": "fixtures/dev/group-reference",
+      "tree_hash": "bbe1abcbe2ae3fddada6fcf4967602db5473d4795a9321eb4cc069a339b04370",
+      "resets_verified": 3,
+      "outcome": "PASS",
+      "failed_stage": null,
+      "reason": "focus-restored",
+      "final_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "reordered-rows-candidate",
+      "build_root": "fixtures/controls/reordered-rows-candidate",
+      "tree_hash": "d00c2ef44bbf4f6c2b1789fed7e78a50bdb2302987349d2b7060de72532296b8",
+      "resets_verified": 3,
+      "outcome": "FOCUS_MISMATCH",
+      "failed_stage": "final",
+      "reason": "wrong-focus",
+      "final_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Alpha"
+      },
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 1,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "reordered-rows-reference",
+      "build_root": "fixtures/controls/reordered-rows-reference",
+      "tree_hash": "b882df6532e05cfcd594ff8c624914232c192625492574739ee1f0632c6b223d",
+      "resets_verified": 3,
+      "outcome": "PASS",
+      "failed_stage": null,
+      "reason": "focus-restored",
+      "final_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 1,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "changed-names-candidate",
+      "build_root": "fixtures/controls/changed-names-candidate",
+      "tree_hash": "bdeca3b400ca068137f583e9b608634b29a2bb30734a32916b1cb6120ea0c867",
+      "resets_verified": 3,
+      "outcome": "FOCUS_MISMATCH",
+      "failed_stage": "final",
+      "reason": "wrong-focus",
+      "final_identity": {
+        "role": "button",
+        "name": "Modify",
+        "context": "Cedar"
+      },
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "changed-names-reference",
+      "build_root": "fixtures/controls/changed-names-reference",
+      "tree_hash": "b572b1572a9be094342e7c05a5a81594e4cef1803642de4d91072862b8b7345b",
+      "resets_verified": 3,
+      "outcome": "PASS",
+      "failed_stage": null,
+      "reason": "focus-restored",
+      "final_identity": {
+        "role": "button",
+        "name": "Modify",
+        "context": "Juniper"
+      },
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "duplicate-row",
+      "build_root": "fixtures/controls/duplicate-row",
+      "tree_hash": "5b7cd57672d43e901b4812279f129a5d662ba43d9a5f8f883930e14f715eb05a",
+      "resets_verified": 3,
+      "outcome": "AMBIGUOUS",
+      "failed_stage": "initial",
+      "reason": "ambiguous-subject",
+      "final_identity": null,
+      "invoker_connected": null,
+      "invoker_visible": null,
+      "tabs_pressed": 0,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "missing-button",
+      "build_root": "fixtures/controls/missing-button",
+      "tree_hash": "06621174ebe78a8ff480523a7bb3eb38b4c29689d684da228151f02aba7b7e37",
+      "resets_verified": 3,
+      "outcome": "UNREACHED",
+      "failed_stage": "initial",
+      "reason": "target-missing",
+      "final_identity": null,
+      "invoker_connected": null,
+      "invoker_visible": null,
+      "tabs_pressed": 0,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "never-open",
+      "build_root": "fixtures/controls/never-open",
+      "tree_hash": "49c39c051d51eebd38378067c6031851508200f77297f1c536b1009b71a48654",
+      "resets_verified": 3,
+      "outcome": "UNREACHED",
+      "failed_stage": "open",
+      "reason": "dialog-not-open",
+      "final_identity": null,
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "hidden-dialog",
+      "build_root": "fixtures/controls/hidden-dialog",
+      "tree_hash": "3d37c32e90a6abb7955c7c98208264e02a996c5b750f9a35045c46575b99ac03",
+      "resets_verified": 3,
+      "outcome": "UNREACHED",
+      "failed_stage": "open",
+      "reason": "dialog-not-open",
+      "final_identity": null,
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "wrong-subject",
+      "build_root": "fixtures/controls/wrong-subject",
+      "tree_hash": "0335138be5987b454f70e7cc98448daa9f55e72bbc52f129e1215bc5265e6874",
+      "resets_verified": 3,
+      "outcome": "UNREACHED",
+      "failed_stage": "open",
+      "reason": "subject-unverified",
+      "final_identity": null,
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "never-close",
+      "build_root": "fixtures/controls/never-close",
+      "tree_hash": "fcf96be00ccaf8bbc241c9855bd1e748f50749c53a797f5a8ade75acc72a7367",
+      "resets_verified": 3,
+      "outcome": "UNREACHED",
+      "failed_stage": "closed",
+      "reason": "dialog-not-closed",
+      "final_identity": null,
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "removed-trigger",
+      "build_root": "fixtures/controls/removed-trigger",
+      "tree_hash": "e4e6932c2d557d77e6b5208cc1d96d6768204f046881f46200c23e4858344c60",
+      "resets_verified": 3,
+      "outcome": "REMOVED",
+      "failed_stage": "final",
+      "reason": "opener-removed",
+      "final_identity": {
+        "role": "body",
+        "name": null,
+        "context": null
+      },
+      "invoker_connected": false,
+      "invoker_visible": false,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "hidden-opener",
+      "build_root": "fixtures/controls/hidden-opener",
+      "tree_hash": "9a5144d885c303eac58b9c1b4ab7482cbcafd1f0c138bd253eb096f2d7801d11",
+      "resets_verified": 3,
+      "outcome": "ERROR",
+      "failed_stage": "final",
+      "reason": "unsupported-target",
+      "final_identity": {
+        "role": "body",
+        "name": null,
+        "context": null
+      },
+      "invoker_connected": true,
+      "invoker_visible": false,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "confirmed-alternative",
+      "build_root": "fixtures/controls/confirmed-alternative",
+      "tree_hash": "c71f6f1aa52e47604c939d423e69609701c4e668588b9ba153998bf0dedd269f",
+      "resets_verified": 3,
+      "outcome": "PASS",
+      "failed_stage": null,
+      "reason": "alternative-restored",
+      "final_identity": {
+        "role": "button",
+        "name": "Add booking",
+        "context": null
+      },
+      "invoker_connected": false,
+      "invoker_visible": false,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "pageerror",
+      "build_root": "fixtures/controls/pageerror",
+      "tree_hash": "1847086dfd4647026cc86e46bc2257d7543ff953cb4100ce0ab33c6124771a22",
+      "resets_verified": 3,
+      "outcome": "ERROR",
+      "failed_stage": "closed",
+      "reason": "page-error",
+      "final_identity": null,
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 1,
+      "blocked_request_count": 0
+    },
+    {
+      "variant_id": "clean-control",
+      "build_root": "fixtures/controls/clean-control",
+      "tree_hash": "6fdc2ff8bea7dbf507f1c413054a64c59e237d5a434c275684cdab6b8029eb0e",
+      "resets_verified": 3,
+      "outcome": "PASS",
+      "failed_stage": null,
+      "reason": "focus-restored",
+      "final_identity": {
+        "role": "button",
+        "name": "Edit",
+        "context": "Delta"
+      },
+      "invoker_connected": true,
+      "invoker_visible": true,
+      "tabs_pressed": 2,
+      "page_error_count": 0,
+      "blocked_request_count": 0
+    }
+  ]
+}

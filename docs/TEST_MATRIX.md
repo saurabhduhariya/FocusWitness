@@ -36,3 +36,12 @@ The [Step 1.1 receipt](../evidence/feasibility/step-1.1.md) records the wheel ve
 | Exclusive UUID4 `0o700`/`0o600` dirs, concurrent duplicate finalization, disk write `ENOSPC`, crash tail recovery, linked retries | `test_exclusive_run_allocation_permissions_and_isolation`, `test_concurrent_duplicate_finalization_only_one_succeeds`, `test_failed_disk_write_never_advances_state`, `test_restore_run_recovers_last_durable_event_and_creates_linked_retry`, `test_restore_run_rejects_tampered_run_created_seq_gap_and_monotonic_regression` | Host unit / threads |
 | `focuswitness --help`, `--json` output envelopes, usage/symlink/empty-path rejections | `test_cli_help_json_and_usage_errors` | Host unit / subprocess |
 | Required verifier evidence, reserved audit events, concurrent tail recovery and consistent replay source state | `test_checked_mismatch_requires_verifier_and_evidence`, `test_diagnostic_writer_rejects_reserved_event_types`, `test_recovery_keeps_newly_appended_durable_event`, `test_restore_rejects_inconsistent_source_state` | Host unit / simulated interleaving |
+
+| Step 3.1 check | Test in `tests/browser/test_fixture_truth.py` | Mode |
+|---|---|---|
+| Clean static roots, `resolve_build_ref` manifest hash parity, and zero fault markers | `test_fixture_builds_separated_from_oracle_valid_manifests_and_clean_sources` | Host unit |
+| Paired candidate/reference byte-identical HTML/CSS and open-dialog AX snapshots | `test_paired_builds_share_identical_html_css_and_accessible_structure` | Sandboxed Chromium |
+| 3x clean resets per authored variant (19 variants) matching independent oracle truth | `test_oracle_outcome_stable_across_three_resets` | Sandboxed Chromium |
+| Row reordering reduces Tab count while preserving semantic PASS/MISMATCH outcome | `test_reordered_rows_reduce_tab_count_preserving_semantic_outcome` | Sandboxed Chromium |
+| `Space` activation, button dismissal, hidden-dialog rejection, hidden-vs-removed opener distinction, and confirmed alternative toggle | `test_space_activation_and_button_dismissal_and_distinctions` | Sandboxed Chromium |
+| Recorded trace receipt parity against Step 3.1 oracle matrix | `test_step31_trace_receipt_matches_oracle_matrix` | Host artifact check |

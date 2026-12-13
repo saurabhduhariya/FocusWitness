@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Booking controls</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <h1>Bookings</h1>
+  <table aria-label="Bookings">
+    <tbody>
+      <tr><th scope="row">Alpha</th><td><button type="button">Edit</button></td></tr>
+      <tr><th scope="row">Delta</th><td><button type="button">Edit</button></td></tr>
+    </tbody>
+  </table>
+  <div class="toolbar"><button type="button" id="toolbar-action">Add booking</button></div>
+  <dialog aria-labelledby="dialog-title">
+    <h2 id="dialog-title">Edit booking</h2>
+    <h3 id="dialog-subject"></h3>
+    <button type="button" id="dismiss-btn">Cancel</button>
+  </dialog>
+  <script src="app.js" defer></script>
+</body>
+</html>
