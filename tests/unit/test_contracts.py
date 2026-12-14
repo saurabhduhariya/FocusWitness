@@ -64,6 +64,7 @@ from focuswitness.contracts import (
     ToolVersions,
     TraceEvent,
     TryPathArgs,
+    VerificationBinding,
     VerificationResult,
     canonical_json_bytes,
     canonical_json_str,
@@ -394,6 +395,7 @@ def _make_replay_result(
     reason: str = "wrong-focus",
     trace_id: str | None = "tr1",
     stable: bool = True,
+    binding: VerificationBinding | None = None,
 ) -> ReplayResult:
     exp = expected if expected is not None else _make_target()
     if actual is None:
@@ -402,6 +404,7 @@ def _make_replay_result(
         )
     return ReplayResult(
         build_hash=build_hash,
+        binding=binding,
         trace_id=trace_id,
         status=status,
         stage=stage,
@@ -419,11 +422,21 @@ def _make_checks(
     rc: int | None = 1,
     diagnostic: str = "wrong-focus",
     count: int = 3,
+    *,
+    binding: VerificationBinding | None = None,
 ) -> tuple[ContractTestCheck, ...]:
     return tuple(
         ContractTestCheck(
             file_hash=file_hash,
             build_hash=build_hash,
+            binding=binding,
+            execution_id=f"f0000000-1111-4111-8111-{build_hash[0]}{i:011d}",
+            expected=_make_target(),
+            actual=_make_target(anchor=_make_anchor(name="Alpha"))
+            if outcome == "focus-fail"
+            else _make_target()
+            if outcome == "pass"
+            else None,
             trial=i + 1,
             rc=rc,
             node_id="test_focus.py::test_focus_return",
@@ -564,10 +577,13 @@ def test_canonical_json_formatting_and_no_trailing_newline() -> None:
 def test_canonical_json_byte_for_byte_roundtrip_all_top_level_models() -> None:
     intent = _make_confirmed_intent()
     plan = _make_action_plan(intent)
-    cand_replay = _make_replay_result(H_A, "FOCUS_MISMATCH")
-    ref_replay = _make_replay_result(H_B, "PASS")
-    checks = _make_checks(H_C, H_A, "focus-fail", 1, "wrong-focus") + _make_checks(
-        H_C, H_B, "pass", 0, "ok"
+    binding = VerificationBinding(
+        run_id=U_1, intent_hash=intent.intent_hash, plan_hash=sha256_canonical(plan)
+    )
+    cand_replay = _make_replay_result(H_A, "FOCUS_MISMATCH", binding=binding)
+    ref_replay = _make_replay_result(H_B, "PASS", binding=binding)
+    checks = _make_checks(H_C, H_A, "focus-fail", 1, "wrong-focus", binding=binding) + _make_checks(
+        H_C, H_B, "pass", 0, "ok", binding=binding
     )
     models = [
         CaseIntake(
@@ -603,6 +619,7 @@ def test_canonical_json_byte_for_byte_roundtrip_all_top_level_models() -> None:
             run_id=U_1,
             intent_hash=intent.intent_hash,
             plan_hash=sha256_canonical(plan),
+            expected_behavior=intent.expected,
             candidate=cand_replay,
             reference=ref_replay,
             reference_requested=True,
@@ -1766,16 +1783,18 @@ def test_validate_action_plan_cross_record_rules() -> None:
 
 @pytest.mark.unit
 def test_verification_result_cross_record_invariants() -> None:
-    cand_fail = _make_replay_result(H_A, "FOCUS_MISMATCH")
-    ref_pass = _make_replay_result(H_B, "PASS")
-    cand_pass = _make_replay_result(H_A, "PASS")
-    cand_checks = _make_checks(H_C, H_A, "focus-fail", 1, "wrong-focus", count=3)
-    ref_checks = _make_checks(H_C, H_B, "pass", 0, "ok", count=3)
+    expected = _make_confirmed_intent()
+    binding = VerificationBinding(run_id=U_1, intent_hash=expected.intent_hash, plan_hash=H_B)
+    cand_fail = _make_replay_result(H_A, "FOCUS_MISMATCH", binding=binding)
+    ref_pass = _make_replay_result(H_B, "PASS", binding=binding)
+    cand_pass = _make_replay_result(H_A, "PASS", binding=binding)
+    cand_checks = _make_checks(H_C, H_A, "focus-fail", 1, "wrong-focus", binding=binding)
+    ref_checks = _make_checks(H_C, H_B, "pass", 0, "ok", binding=binding)
 
     with pytest.raises(ValidationError, match="distinct trials"):
         VerificationResult(
             run_id=U_1,
-            intent_hash=H_A,
+            intent_hash=binding.intent_hash,
             plan_hash=H_B,
             candidate=cand_fail,
             reference=ref_pass,
@@ -1788,8 +1807,9 @@ def test_verification_result_cross_record_invariants() -> None:
     # Valid WITNESSED, OBSERVED_MISMATCH, NO_MISMATCH
     VerificationResult(
         run_id=U_1,
-        intent_hash=H_A,
+        intent_hash=binding.intent_hash,
         plan_hash=H_B,
+        expected_behavior=expected.expected,
         candidate=cand_fail,
         reference=ref_pass,
         reference_requested=True,
@@ -1799,8 +1819,9 @@ def test_verification_result_cross_record_invariants() -> None:
     )
     VerificationResult(
         run_id=U_1,
-        intent_hash=H_A,
+        intent_hash=binding.intent_hash,
         plan_hash=H_B,
+        expected_behavior=expected.expected,
         candidate=cand_fail,
         reference=None,
         reference_requested=False,
@@ -1810,7 +1831,7 @@ def test_verification_result_cross_record_invariants() -> None:
     )
     VerificationResult(
         run_id=U_1,
-        intent_hash=H_A,
+        intent_hash=binding.intent_hash,
         plan_hash=H_B,
         candidate=cand_pass,
         reference=None,
@@ -1824,8 +1845,9 @@ def test_verification_result_cross_record_invariants() -> None:
         # WITNESSED with absent reference
         {
             "run_id": U_1,
-            "intent_hash": H_A,
+            "intent_hash": binding.intent_hash,
             "plan_hash": H_B,
+            "expected_behavior": expected.expected,
             "candidate": cand_fail,
             "reference": None,
             "reference_requested": True,
@@ -1836,8 +1858,9 @@ def test_verification_result_cross_record_invariants() -> None:
         # WITNESSED with < 3 candidate checks
         {
             "run_id": U_1,
-            "intent_hash": H_A,
+            "intent_hash": binding.intent_hash,
             "plan_hash": H_B,
+            "expected_behavior": expected.expected,
             "candidate": cand_fail,
             "reference": ref_pass,
             "reference_requested": True,
@@ -1848,8 +1871,9 @@ def test_verification_result_cross_record_invariants() -> None:
         # WITNESSED with wrong check outcome on reference
         {
             "run_id": U_1,
-            "intent_hash": H_A,
+            "intent_hash": binding.intent_hash,
             "plan_hash": H_B,
+            "expected_behavior": expected.expected,
             "candidate": cand_fail,
             "reference": ref_pass,
             "reference_requested": True,
@@ -1860,8 +1884,9 @@ def test_verification_result_cross_record_invariants() -> None:
         # WITNESSED with extra foreign/failing check
         {
             "run_id": U_1,
-            "intent_hash": H_A,
+            "intent_hash": binding.intent_hash,
             "plan_hash": H_B,
+            "expected_behavior": expected.expected,
             "candidate": cand_fail,
             "reference": ref_pass,
             "reference_requested": True,
@@ -1872,8 +1897,9 @@ def test_verification_result_cross_record_invariants() -> None:
         # WITNESSED with identical candidate & reference build_hash
         {
             "run_id": U_1,
-            "intent_hash": H_A,
+            "intent_hash": binding.intent_hash,
             "plan_hash": H_B,
+            "expected_behavior": expected.expected,
             "candidate": cand_fail,
             "reference": _make_replay_result(H_A, "PASS"),
             "reference_requested": True,
@@ -1884,8 +1910,9 @@ def test_verification_result_cross_record_invariants() -> None:
         # OBSERVED_MISMATCH with reference_requested=True
         {
             "run_id": U_1,
-            "intent_hash": H_A,
+            "intent_hash": binding.intent_hash,
             "plan_hash": H_B,
+            "expected_behavior": expected.expected,
             "candidate": cand_fail,
             "reference": None,
             "reference_requested": True,
@@ -1896,7 +1923,7 @@ def test_verification_result_cross_record_invariants() -> None:
         # NO_MISMATCH missing candidate
         {
             "run_id": U_1,
-            "intent_hash": H_A,
+            "intent_hash": binding.intent_hash,
             "plan_hash": H_B,
             "candidate": None,
             "reference": None,

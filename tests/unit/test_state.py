@@ -18,12 +18,16 @@ import pytest
 
 from focuswitness import cli, evidence
 from focuswitness.contracts import (
+    Anchor,
     Approval,
+    ExpectedBehavior,
     ExportResult,
     ReplayResult,
     SemanticTarget,
+    VerificationBinding,
     VerificationResult,
     canonical_json_bytes,
+    compute_intent_hash,
     parse_strict_json,
 )
 from focuswitness.contracts import TestCheck as ContractTestCheck
@@ -91,7 +95,15 @@ from focuswitness.state import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PKG_ROOT = REPO_ROOT / "src" / "focuswitness"
 
-H_INTENT = "a" * 64
+EXPECTED = ExpectedBehavior(
+    subject=Anchor(kind="row_header", name="Delta"),
+    trigger_name="Edit",
+    activation="Enter",
+    dismissal="escape",
+    return_rule="invoker",
+    confirmed_at="2026-12-13T08:00:00Z",
+)
+H_INTENT = compute_intent_hash(EXPECTED)
 H_CONSENT = "b" * 64
 H_PLAN = "c" * 64
 H_ARTIFACT = "d" * 64
@@ -187,11 +199,13 @@ def _make_verification(
     reference_requested: bool = True,
     file_hash: str = H_ARTIFACT,
 ) -> VerificationResult:
-    expected = SemanticTarget(role="button", name="Edit")
+    binding = VerificationBinding(run_id=run_id, intent_hash=H_INTENT, plan_hash=H_PLAN)
+    expected = SemanticTarget(role="button", name="Edit", anchor=EXPECTED.subject)
     wrong = SemanticTarget(role="button", name="Alpha")
     cand = ReplayResult(
         build_hash=H_CAND,
         trace_id="tr1",
+        binding=binding,
         status="FOCUS_MISMATCH",
         stage="final",
         reason="wrong-focus",
@@ -203,6 +217,7 @@ def _make_verification(
         ReplayResult(
             build_hash=H_REF,
             trace_id="tr2",
+            binding=binding,
             status="PASS",
             stage="final",
             reason="focus-restored",
@@ -217,6 +232,10 @@ def _make_verification(
         ContractTestCheck(
             file_hash=file_hash,
             build_hash=H_CAND,
+            binding=binding,
+            execution_id=f"10000000-1111-4111-8111-{i:012d}",
+            actual=wrong,
+            expected=expected,
             trial=i,
             rc=1,
             node_id="test_focus.py::test_focus_return",
@@ -232,6 +251,10 @@ def _make_verification(
             ContractTestCheck(
                 file_hash=file_hash,
                 build_hash=H_REF,
+                binding=binding,
+                execution_id=f"20000000-1111-4111-8111-{i:012d}",
+                actual=expected,
+                expected=expected,
                 trial=i,
                 rc=0,
                 node_id="test_focus.py::test_focus_return",
@@ -249,6 +272,7 @@ def _make_verification(
         run_id=run_id,
         intent_hash=H_INTENT,
         plan_hash=H_PLAN,
+        expected_behavior=EXPECTED,
         candidate=cand,
         reference=ref,
         reference_requested=reference_requested,

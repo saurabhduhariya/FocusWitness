@@ -23,7 +23,9 @@ from focuswitness.contracts import (
     Sha256Hex,
     TraceStage,
     Uuid4Str,
+    VerificationBinding,
     canonical_json_bytes,
+    sha256_canonical,
     validate_action_plan,
     validate_model_json,
 )
@@ -131,7 +133,7 @@ def validate(
 
 
 def _failure_result(
-    build_hash: Sha256Hex, context_id: str, exc: FocusWitnessError, run_id: Uuid4Str
+    build_hash: Sha256Hex, context_id: str, exc: FocusWitnessError, binding: VerificationBinding
 ) -> BuildReplay:
     failure = exc.failure
     stage = (
@@ -160,7 +162,9 @@ def _failure_result(
 
     trace = getattr(exc, "partial_trace", None)
     if trace is not None and (
-        trace.run_id != run_id or trace.build_hash != build_hash or trace.context_id != context_id
+        trace.run_id != binding.run_id
+        or trace.build_hash != build_hash
+        or trace.context_id != context_id
     ):
         raise BrowserBoundaryError(
             "Replay error trace belongs to another attempt", code="integrity-error"
@@ -168,6 +172,7 @@ def _failure_result(
     return BuildReplay(
         result=ReplayResult(
             build_hash=build_hash,
+            binding=binding,
             trace_id=context_id if trace is not None else None,
             status=status,
             stage=stage,
@@ -180,7 +185,9 @@ def _failure_result(
     )
 
 
-def _compare(replay: ValidatedReplay, response: ReplayedResponse) -> BuildReplay:
+def _compare(
+    replay: ValidatedReplay, response: ReplayedResponse, binding: VerificationBinding
+) -> BuildReplay:
     plan, expected = replay.plan, replay.intent.expected
     actual = response.active
     destination = plan.trigger
@@ -207,6 +214,7 @@ def _compare(replay: ValidatedReplay, response: ReplayedResponse) -> BuildReplay
     return BuildReplay(
         result=ReplayResult(
             build_hash=response.trace.build_hash,
+            binding=binding,
             trace_id=response.trace.context_id,
             status=status,
             stage="final",
@@ -242,6 +250,11 @@ def run_build(
     ):
         raise PolicyViolationError("Replay build is outside the approved case", stage="validate")
 
+    binding = VerificationBinding(
+        run_id=run_id,
+        intent_hash=replay.intent.intent_hash,
+        plan_hash=sha256_canonical(replay.plan),
+    )
     context_id = f"ctx_{uuid.uuid4().hex}"
     try:
         if build is None:
@@ -278,9 +291,9 @@ def run_build(
             or trace.events[-1].invoker_connected != response.invoker_connected
         ):
             raise BrowserBoundaryError("Invalid replay trace", code="integrity-error")
-        return _compare(replay, response)
+        return _compare(replay, response, binding)
     except FocusWitnessError as exc:
-        return _failure_result(build_ref.tree_hash, context_id, exc, run_id)
+        return _failure_result(build_ref.tree_hash, context_id, exc, binding)
     except OSError:
         return _failure_result(
             build_ref.tree_hash,
@@ -288,5 +301,5 @@ def run_build(
             BrowserBoundaryError(
                 "Unable to start the registered local build", code="application-error"
             ),
-            run_id,
+            binding,
         )

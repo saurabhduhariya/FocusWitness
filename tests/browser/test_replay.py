@@ -28,6 +28,7 @@ from focuswitness.contracts import (
 from focuswitness.errors import BrowserBoundaryError, ContractValidationError, PolicyViolationError
 from focuswitness.fixtures import snapshot
 from focuswitness.replay import run_build, validate
+from focuswitness.verdict import finalize, preclassify
 
 ROOT = Path(__file__).resolve().parents[2]
 ORACLE = json.loads((ROOT / "cases/oracle/step31_matrix.json").read_text())["variants"]
@@ -252,6 +253,25 @@ def test_pair_uses_fresh_contexts_and_named_wrong_destination():
         for run in (failed, passed)
     )
     assert canonical_json_bytes(intent) == before
+    decision = preclassify(intent, failed, True, passed, run_id=run_id, plan=plan, case=case)
+    assert decision.disposition == "eligible_pair"
+    pending = finalize(decision, ())
+    assert (pending.verdict, pending.reason) == ("INCONCLUSIVE", "export-disagreement")
+    if destination := os.environ.get("FOCUSWITNESS_PHASE72_TRACE"):
+        Path(destination).write_bytes(
+            canonical_json_bytes(
+                {
+                    "mode": "replay",
+                    "case": case,
+                    "confirmed_intent": intent,
+                    "plan": plan,
+                    "candidate_trace": failed.trace,
+                    "reference_trace": passed.trace,
+                    "replay_disposition": decision.disposition,
+                    "finalization_without_detached_checks": pending,
+                }
+            )
+        )
     if destination := os.environ.get("FOCUSWITNESS_PHASE7_EVIDENCE"):
         Path(destination).write_bytes(
             canonical_json_bytes(

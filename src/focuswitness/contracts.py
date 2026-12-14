@@ -1293,11 +1293,24 @@ class ExecutionTrace(CanonicalModel):
         return self
 
 
+class VerificationBinding(CanonicalModel):
+    """Identity shared by a run's replay and detached verification records."""
+
+    model_config = ConfigDict(revalidate_instances="always")
+
+    run_id: Uuid4Str
+    intent_hash: Sha256Hex
+    plan_hash: Sha256Hex
+
+
 class ReplayResult(CanonicalModel):
     """Deterministic replay outcome on a single build."""
 
+    model_config = ConfigDict(revalidate_instances="always")
+
     schema_version: StrictSchemaVersion = SCHEMA_VERSION
     build_hash: Sha256Hex
+    binding: VerificationBinding | None = None
     trace_id: Token | None = None
     status: ReplayStatus
     stage: TraceStage
@@ -1321,8 +1334,12 @@ class ReplayResult(CanonicalModel):
                 )
         if self.status == "PASS" and self.actual != self.expected:
             raise ValueError("PASS requires actual == expected")
-        if self.status == "FOCUS_MISMATCH" and self.actual == self.expected:
-            raise ValueError("FOCUS_MISMATCH requires actual != expected")
+        if self.status == "FOCUS_MISMATCH" and (
+            self.actual == self.expected or self.actual == "other"
+        ):
+            raise ValueError(
+                "FOCUS_MISMATCH requires a supported actual identity differing from expected"
+            )
         if self.status == "UNREACHED" and self.stage == "final":
             raise ValueError("UNREACHED cannot have stage='final'")
         return self
@@ -1336,9 +1353,15 @@ _INVALID_FOCUS_FAIL_DIAGNOSTICS = frozenset(
 class TestCheck(CanonicalModel):
     """Single isolated subprocess execution outcome of generated pytest file."""
 
+    model_config = ConfigDict(revalidate_instances="always")
+
     schema_version: StrictSchemaVersion = SCHEMA_VERSION
     file_hash: Sha256Hex
     build_hash: Sha256Hex
+    binding: VerificationBinding | None = None
+    execution_id: Uuid4Str | None = None
+    actual: SemanticTarget | SentinelKind | None = None
+    expected: SemanticTarget | None = None
     trial: PosInt
     rc: StrictInt | None = None
     node_id: ShortText
@@ -1369,6 +1392,61 @@ class TestCheck(CanonicalModel):
         return self
 
 
+def replay_matches_expectation(replay: ReplayResult, expected: ExpectedBehavior) -> bool:
+    """Check a reached outcome against the complete confirmed focus relation."""
+    invoker = SemanticTarget(role="button", name=expected.trigger_name, anchor=expected.subject)
+    if replay.status == "PASS":
+        return replay.expected == invoker or replay.expected == expected.alternative
+    if replay.status == "FOCUS_MISMATCH":
+        return (
+            replay.expected == invoker
+            and replay.actual != expected.alternative
+            and replay.actual != "other"
+            and (expected.reported_wrong is None or replay.actual == expected.reported_wrong)
+        )
+    return True
+
+
+def detached_checks_agree(
+    binding: VerificationBinding,
+    candidate: ReplayResult,
+    reference: ReplayResult | None,
+    checks: Sequence[TestCheck],
+) -> bool:
+    """Check the fixed trial set, executable identity and independently observed focus."""
+    replays = (candidate,) if reference is None else (candidate, reference)
+    if (
+        len(checks) != 3 * len(replays)
+        or len({check.file_hash for check in checks}) != 1
+        or len({check.node_id for check in checks}) != 1
+        or len({check.execution_id for check in checks}) != len(checks)
+        or len({replay.build_hash for replay in replays}) != len(replays)
+        or any(replay.binding != binding for replay in replays)
+    ):
+        return False
+    for replay, outcome, rc, diagnostics in (
+        (candidate, "focus-fail", 1, {"wrong-focus"}),
+        (reference, "pass", 0, {"ok", "focus-restored", "alternative-restored"}),
+    ):
+        if replay is None:
+            continue
+        build_checks = [check for check in checks if check.build_hash == replay.build_hash]
+        if {check.trial for check in build_checks} != {1, 2, 3} or not all(
+            check.binding == binding
+            and check.execution_id is not None
+            and check.node_id.endswith("::test_focus_return")
+            and check.outcome == outcome
+            and check.rc == rc
+            and check.stage == "final"
+            and check.diagnostic in diagnostics
+            and check.actual == replay.actual
+            and check.expected == replay.expected
+            for check in build_checks
+        ):
+            return False
+    return True
+
+
 class VerificationResult(CanonicalModel):
     """Classified final verification verdict across candidate, reference, and test checks."""
 
@@ -1376,6 +1454,7 @@ class VerificationResult(CanonicalModel):
     run_id: Uuid4Str
     intent_hash: Sha256Hex | None = None
     plan_hash: Sha256Hex | None = None
+    expected_behavior: ExpectedBehavior | None = None
     candidate: ReplayResult | None = None
     reference: ReplayResult | None = None
     reference_requested: StrictBool
@@ -1394,51 +1473,45 @@ class VerificationResult(CanonicalModel):
             if len({c.node_id for c in self.checks}) != 1:
                 raise ValueError("Verification checks must execute a single test node")
 
-        if self.verdict == "WITNESSED":
-            if self.intent_hash is None or self.plan_hash is None:
-                raise ValueError("WITNESSED requires intent_hash and plan_hash")
-            if not self.reference_requested or self.candidate is None or self.reference is None:
-                raise ValueError("WITNESSED requires reference_requested=True and both replays")
-            if self.candidate.build_hash == self.reference.build_hash:
-                raise ValueError("WITNESSED requires distinct candidate and reference build hashes")
-            if self.candidate.status != "FOCUS_MISMATCH" or self.reference.status != "PASS":
-                raise ValueError("WITNESSED requires candidate FOCUS_MISMATCH and reference PASS")
-            if self.candidate.expected != self.reference.expected:
-                raise ValueError("WITNESSED requires the same expected focus on both builds")
-            cand_checks = [c for c in self.checks if c.build_hash == self.candidate.build_hash]
-            ref_checks = [c for c in self.checks if c.build_hash == self.reference.build_hash]
-            if len(cand_checks) < 3 or not all(c.outcome == "focus-fail" for c in cand_checks):
-                raise ValueError("WITNESSED requires >= 3 focus-fail checks on candidate")
-            if len(ref_checks) < 3 or not all(c.outcome == "pass" for c in ref_checks):
-                raise ValueError("WITNESSED requires >= 3 pass checks on reference")
-            if len(cand_checks) + len(ref_checks) != len(self.checks):
-                raise ValueError("WITNESSED checks must belong only to candidate and reference")
-            if len({c.file_hash for c in self.checks}) != 1:
-                raise ValueError("WITNESSED checks must all share a single file_hash")
-            if self.reason != "candidate-only-failure":
-                raise ValueError("WITNESSED requires reason='candidate-only-failure'")
+        if self.expected_behavior is not None:
+            if compute_intent_hash(self.expected_behavior) != self.intent_hash:
+                raise ValueError("Verification expected behavior differs from intent_hash")
+            if self.verdict in ("WITNESSED", "OBSERVED_MISMATCH", "NO_MISMATCH"):
+                for replay in (self.candidate, self.reference):
+                    if replay is not None and not replay_matches_expectation(
+                        replay, self.expected_behavior
+                    ):
+                        raise ValueError("Replay outcome differs from the confirmed focus relation")
 
-        elif self.verdict == "OBSERVED_MISMATCH":
-            if self.intent_hash is None or self.plan_hash is None:
-                raise ValueError("OBSERVED_MISMATCH requires intent_hash and plan_hash")
-            if (
+        if self.verdict in ("WITNESSED", "OBSERVED_MISMATCH"):
+            if self.intent_hash is None or self.plan_hash is None or self.expected_behavior is None:
+                raise ValueError(
+                    "A verified mismatch requires the confirmed behavior and intent/plan hashes"
+                )
+            if self.candidate is None or self.candidate.status != "FOCUS_MISMATCH":
+                raise ValueError("A verified mismatch requires candidate FOCUS_MISMATCH")
+
+            if self.verdict == "WITNESSED":
+                if (
+                    not self.reference_requested
+                    or self.reference is None
+                    or self.reference.status != "PASS"
+                ):
+                    raise ValueError("WITNESSED requires a requested, passing reference")
+                if self.reason != "candidate-only-failure":
+                    raise ValueError("WITNESSED requires reason='candidate-only-failure'")
+            elif (
                 self.reference_requested
                 or self.reference is not None
-                or self.candidate is None
-                or self.candidate.status != "FOCUS_MISMATCH"
+                or self.reason != "reference-absent"
             ):
-                raise ValueError(
-                    "OBSERVED_MISMATCH requires reference_requested=False and candidate FOCUS_MISMATCH"
-                )
-            if len(self.checks) < 3 or not all(
-                c.build_hash == self.candidate.build_hash and c.outcome == "focus-fail"
-                for c in self.checks
-            ):
-                raise ValueError("OBSERVED_MISMATCH requires >= 3 focus-fail checks on candidate")
-            if len({c.file_hash for c in self.checks}) != 1:
-                raise ValueError("OBSERVED_MISMATCH checks must share a single file_hash")
-            if self.reason != "reference-absent":
-                raise ValueError("OBSERVED_MISMATCH requires reason='reference-absent'")
+                raise ValueError("OBSERVED_MISMATCH requires an absent reference")
+
+            binding = VerificationBinding(
+                run_id=self.run_id, intent_hash=self.intent_hash, plan_hash=self.plan_hash
+            )
+            if not detached_checks_agree(binding, self.candidate, self.reference, self.checks):
+                raise ValueError("Verification requires three matching detached checks per build")
 
         elif self.verdict == "NO_MISMATCH":
             if self.candidate is None or self.candidate.status != "PASS":
