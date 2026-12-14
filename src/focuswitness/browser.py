@@ -19,6 +19,7 @@ from pydantic import Discriminator, Field, StrictBool, Tag, model_validator
 
 from focuswitness.config import DEFAULT_CAPS, RuntimeCaps
 from focuswitness.contracts import (
+    ActionPlan,
     AllowedKey,
     Anchor,
     BrowserObservation,
@@ -30,6 +31,7 @@ from focuswitness.contracts import (
     KeyboardAction,
     NonNegInt,
     SemanticTarget,
+    SentinelKind,
     ShortText,
     Slug,
     StrictLiteralTrue,
@@ -49,7 +51,7 @@ from focuswitness.errors import (
     PolicyViolationError,
     sanitize_summary,
 )
-from focuswitness.keyboard import ExecutionBudget, execute
+from focuswitness.keyboard import ExecutionBudget, SettleSample, execute, execute_plan
 from focuswitness.observe import SnapshotCache, snapshot
 from focuswitness.server import StaticServerRegistry, build_csp_header
 
@@ -124,6 +126,13 @@ class ExecutePrefixRequest(CanonicalModel):
         return self
 
 
+class ReplayRequest(CanonicalModel):
+    op: Literal["replay"] = "replay"
+    plan: ActionPlan
+    expected: ExpectedBehavior
+    run_id: Uuid4Str
+
+
 class InspectSessionRequest(CanonicalModel):
     op: Literal["inspect_session"] = "inspect_session"
     probe_kind: Literal["readiness", "storage_state"] = "readiness"
@@ -157,6 +166,7 @@ WorkerRequest = Annotated[
     | Annotated[InspectSessionRequest, Tag("inspect_session")]
     | Annotated[ObserveRequest, Tag("observe")]
     | Annotated[ExecutePrefixRequest, Tag("execute_prefix")]
+    | Annotated[ReplayRequest, Tag("replay")]
     | Annotated[PressKeyRequest, Tag("press_key")]
     | Annotated[CloseSessionRequest, Tag("close_session")]
     | Annotated[ShutdownRequest, Tag("shutdown")],
@@ -215,6 +225,17 @@ class PrefixExecutedResponse(CanonicalModel):
     pages: tuple[BrowserObservation, ...] = ()
 
 
+class ReplayedResponse(CanonicalModel):
+    op: Literal["replayed"] = "replayed"
+    trace: ExecutionTrace
+    active: SemanticTarget | SentinelKind
+    matches_invoker: StrictBool
+    invoker_connected: StrictBool
+    matches_alternative: StrictBool
+    samples: tuple[SettleSample, ...]
+    physical_keys_used: NonNegInt
+
+
 class SessionClosedResponse(CanonicalModel):
     op: Literal["session_closed"] = "session_closed"
     clean: StrictLiteralTrue = True
@@ -239,6 +260,7 @@ WorkerResponse = Annotated[
     | Annotated[InspectSessionResponse, Tag("session_inspected")]
     | Annotated[ObservedResponse, Tag("observed")]
     | Annotated[PrefixExecutedResponse, Tag("prefix_executed")]
+    | Annotated[ReplayedResponse, Tag("replayed")]
     | Annotated[KeyPressedResponse, Tag("key_pressed")]
     | Annotated[SessionClosedResponse, Tag("session_closed")]
     | Annotated[ShutdownResponse, Tag("shutdown_ack")]
@@ -553,7 +575,7 @@ class BrowserWorkerClient:
 
     def _guarded_session_rpc(
         self,
-        request: ObserveRequest | ExecutePrefixRequest,
+        request: ObserveRequest | ExecutePrefixRequest | ReplayRequest,
         *,
         timeout_s: float,
         cancel_event: threading.Event | None,
@@ -632,6 +654,23 @@ class BrowserWorkerClient:
             raise BrowserBoundaryError(
                 "Invalid keyboard response", stage="initial", code="invalid-output"
             )
+        return response
+
+    def replay(
+        self,
+        plan: ActionPlan,
+        *,
+        expected: ExpectedBehavior,
+        run_id: Uuid4Str,
+        cancel_event: threading.Event | None = None,
+    ) -> ReplayedResponse:
+        response = self._guarded_session_rpc(
+            ReplayRequest(plan=plan, expected=expected, run_id=run_id),
+            timeout_s=self._caps.path_wall_timeout_ms / 1000.0 + 1.0,
+            cancel_event=cancel_event,
+        )
+        if not isinstance(response, ReplayedResponse):
+            raise BrowserBoundaryError("Invalid replay response", code="invalid-output")
         return response
 
     def inspect_session(
@@ -1113,6 +1152,30 @@ class _WorkerSessionState:
             pages=pages,
         )
 
+    def replay(self, request: ReplayRequest) -> ReplayedResponse:
+        self.check_boundary("initial")
+        result = execute_plan(
+            self.page,
+            request.plan,
+            caps=self.req.caps,
+            run_id=request.run_id,
+            build_hash=self.req.manifest.tree_hash,
+            context_id=self.req.session_id,
+            boundary_check=self.check_boundary,
+            replay_expected=request.expected,
+        )
+        assert result.final_active is not None
+        assert result.matches_invoker is not None and result.invoker_connected is not None
+        return ReplayedResponse(
+            trace=result.trace,
+            active=result.final_active,
+            matches_invoker=result.matches_invoker,
+            invoker_connected=result.invoker_connected,
+            matches_alternative=result.matches_alternative,
+            samples=result.settle_samples,
+            physical_keys_used=result.physical_keys_used,
+        )
+
     def press_key(self, key: AllowedKey, *, settle_ms: int) -> KeyPressedResponse:
         self.check_boundary("initial")
         self.page.keyboard.press(key)
@@ -1410,6 +1473,8 @@ def _run_worker_loop(req_fd: int, resp_fd: int) -> int:
                     result = session.observe(req)
                 elif isinstance(req, ExecutePrefixRequest):
                     result = session.execute_prefix(req)
+                elif isinstance(req, ReplayRequest):
+                    result = session.replay(req)
                 else:
                     result = session.press_key(req.key, settle_ms=req.settle_ms)
                 _write_pipe_line(resp_fd, result)

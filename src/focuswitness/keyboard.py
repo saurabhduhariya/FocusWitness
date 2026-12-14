@@ -22,6 +22,7 @@ from focuswitness.contracts import (
     CompiledNavigationAction,
     DismissKey,
     ExecutionTrace,
+    ExpectedBehavior,
     KeyboardAction,
     NonNegInt,
     ObservationStage,
@@ -187,6 +188,7 @@ class KeyboardExecutionResult:
     matches_invoker: bool | None = None
     final_matches_semantic_invoker: bool | None = None
     final_stable: bool | None = None
+    matches_alternative: bool = False
     settle_samples: tuple[SettleSample, ...] = ()
     physical_keys_used: int = 0
     cumulative_keys_used: int = 0
@@ -1051,6 +1053,56 @@ def run_settle_window(
     return result_samples, True, active, last.matches_invoker, last.invoker_connected
 
 
+def _check_replay_return(
+    page: Any,
+    invoker: Any,
+    trigger: SemanticTarget,
+    alternative: SemanticTarget | None,
+    active: SemanticTarget | SentinelKind,
+    *,
+    caps: RuntimeCaps,
+) -> bool:
+    if page.evaluate("(el) => el.isConnected", invoker):
+        if invoker.is_visible():
+            resolved = resolve(page, trigger, stage="closed", caps=caps, require_enabled=False)
+            try:
+                if not _handles_equal(page, invoker, resolved.handle):
+                    raise BrowserBoundaryError(
+                        "Original opener no longer owns its semantic identity",
+                        stage="final",
+                        code="identity-unstable",
+                    )
+            finally:
+                resolved.dispose()
+            if active == trigger:
+                return False
+        elif alternative is None or active != alternative:
+            raise BrowserBoundaryError(
+                "Original opener is hidden", stage="final", code="unsupported-target"
+            )
+    else:
+        try:
+            replacement = resolve(page, trigger, stage="closed", caps=caps, require_enabled=False)
+        except BrowserBoundaryError as exc:
+            if exc.failure.code != "target-missing":
+                raise
+        else:
+            replacement.dispose()
+            raise BrowserBoundaryError(
+                "Original opener was replaced by a semantically identical control",
+                stage="final",
+                code="identity-unstable",
+            )
+
+    if alternative is None:
+        return False
+    resolved = resolve(page, alternative, stage="closed", caps=caps)
+    try:
+        return active == alternative and resolved.is_same_element(page)
+    finally:
+        resolved.dispose()
+
+
 # ---------------------------------------------------------------------------
 # Core Prefix & Plan Execution Engine
 # ---------------------------------------------------------------------------
@@ -1080,6 +1132,7 @@ def execute(
     settle_after_close: bool = True,
     trace_sink: list[ExecutionTrace] | None = None,
     boundary_check: Callable[[TraceStage], None] | None = None,
+    replay_expected: ExpectedBehavior | None = None,
 ) -> KeyboardExecutionResult:
     """Execute a validated bounded physical-key prefix with stage and fault guards."""
     active_cache = cache if cache is not None else SnapshotCache()
@@ -1150,6 +1203,8 @@ def execute(
     final_matches_semantic: bool | None = None
     final_stable: bool | None = None
     settle_samples: tuple[SettleSample, ...] = ()
+    matches_alternative = False
+    settled_handle = None
 
     def _build_trace(*, complete: bool) -> ExecutionTrace | None:
         if not events:
@@ -1168,7 +1223,21 @@ def execute(
         recorder.check(stage="initial")
         active_budget.check_pre_key(stage="initial")
 
-        init_obs, _ = _probe_stage_state(page, stage="initial", invoker_handle=None, caps=caps)
+        if replay_expected is None:
+            init_obs, _ = _probe_stage_state(page, stage="initial", invoker_handle=None, caps=caps)
+        else:
+            baseline = snapshot(page, stage="initial", caps=caps)
+            try:
+                init_obs = baseline.observation
+                known_subjects = {
+                    item.target.anchor.name
+                    for observation in baseline.pages
+                    for item in observation.controls
+                    if item.target.anchor is not None
+                    and item.target.anchor.kind in ("row_header", "group_name")
+                }
+            finally:
+                baseline.dispose()
         events.append(
             _make_trace_event(
                 seq=seq_ref[0],
@@ -1184,6 +1253,10 @@ def execute(
             )
         )
         seq_ref[0] += 1
+        if replay_expected is not None:
+            assert expected_trigger is not None
+            resolve(page, expected_trigger, stage="initial", caps=caps).dispose()
+            recorder.check(stage="initial")
         nav_visited.append(_active_handle(page, pool))
 
         for step in steps:
@@ -1643,6 +1716,34 @@ def execute(
                         )
                     )
                     seq_ref[0] += 1
+                    if replay_expected is not None:
+                        assert invoker_handle is not None and invoker_target is not None
+                        settled_handle = _active_handle(page, pool)
+                        connections = tuple(sample.invoker_connected for sample in settle_samples)
+                        if any(
+                            a is False and b is True for a, b in zip(connections, connections[1:])
+                        ):
+                            raise BrowserBoundaryError(
+                                "The original opener reconnected while focus settled",
+                                stage="final",
+                                code="identity-unstable",
+                            )
+                        try:
+                            matches_alternative = _check_replay_return(
+                                page,
+                                invoker_handle,
+                                invoker_target,
+                                replay_expected.alternative,
+                                final_active,
+                                caps=caps,
+                            )
+                        except BrowserBoundaryError as exc:
+                            raise BrowserBoundaryError(
+                                exc.failure.model_copy(update={"stage": "final"})
+                            ) from exc
+                        finally:
+                            recorder.check(stage="final")
+                            active_budget.check_time(stage="final")
                     reached_stage = "final"
 
         # Produce fresh bounded observation at reached stage cleanly
@@ -1669,7 +1770,17 @@ def execute(
                 raise BrowserBoundaryError(
                     "The opened modal was replaced", stage="open", code="identity-unstable"
                 )
-            if reached_stage == "final" and cap_end.observation.active != final_active:
+            if reached_stage == "final" and (
+                cap_end.observation.active != final_active
+                or (
+                    settled_handle is not None
+                    and (
+                        not _handles_equal(page, settled_handle, _active_handle(page, pool))
+                        or page.evaluate("(el) => el.isConnected", invoker_handle)
+                        != final_invoker_connected
+                    )
+                )
+            ):
                 raise BrowserBoundaryError(
                     "Focus changed before the terminal observation",
                     stage="final",
@@ -1696,6 +1807,7 @@ def execute(
             matches_invoker=final_matches_invoker,
             final_matches_semantic_invoker=final_matches_semantic,
             final_stable=final_stable,
+            matches_alternative=matches_alternative,
             settle_samples=settle_samples,
             physical_keys_used=active_budget.prefix_keys_used,
             cumulative_keys_used=active_budget.cumulative_keys_used,
@@ -1728,6 +1840,8 @@ def execute_plan(
     context_id: Token | None = None,
     require_focus_indicator: bool = True,
     trace_sink: list[ExecutionTrace] | None = None,
+    boundary_check: Callable[[TraceStage], None] | None = None,
+    replay_expected: ExpectedBehavior | None = None,
 ) -> KeyboardExecutionResult:
     """Compile and execute an immutable host ActionPlan with complete lifecycle enforcement."""
     if not isinstance(plan, ActionPlan):
@@ -1770,6 +1884,8 @@ def execute_plan(
         require_subject_binding=True,
         settle_after_close=True,
         trace_sink=trace_sink,
+        boundary_check=boundary_check,
+        replay_expected=replay_expected,
     )
     if not result.trace.complete or result.reached_stage != "final":
         raise BrowserBoundaryError(
