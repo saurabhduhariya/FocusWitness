@@ -210,13 +210,13 @@ class BrowserToolSession:
             elapsed_ms=elapsed_ms,
             code=code,
         )
-        self._events.append(event)
         if self.controller is not None:
             self.controller.append_event(
                 event_type=f"tool.{phase}",
                 actor="host",
                 payload=event.model_dump(mode="json", exclude_none=False),
             )
+        self._events.append(event)
         return event
 
     def record_denied_call(
@@ -248,24 +248,50 @@ class BrowserToolSession:
         pages: Sequence[BrowserObservation],
     ) -> None:
         all_pages = tuple(pages) if pages else (primary,)
+        snapshot = primary.model_dump(exclude={"obs_id", "controls", "next_cursor", "complete"})
+        previous = self._issued_pages_by_snapshot.get(primary.snapshot_id)
+        control_ids = [ctrl.id for page in all_pages for ctrl in page.controls]
+        obs_ids = {page.obs_id for page in all_pages}
+        cursors = [page.next_cursor for page in all_pages[:-1]]
+        if (
+            primary != all_pages[0]
+            or previous is not None
+            or len(control_ids) > self.caps.max_eligible_controls
+            or len(set(control_ids)) != len(control_ids)
+            or bool(self._issued_controls.keys() & set(control_ids))
+            or len(obs_ids) != len(all_pages)
+            or bool(self._issued_observations.keys() & obs_ids)
+            or len(set(cursors)) != len(cursors)
+            or bool(self._cursor_pages.keys() & set(cursors))
+            or any(
+                page.model_dump(exclude={"obs_id", "controls", "next_cursor", "complete"})
+                != snapshot
+                or page.complete != (idx == len(all_pages) - 1)
+                or len(page.controls) > self.caps.max_controls_per_page
+                for idx, page in enumerate(all_pages)
+            )
+        ):
+            raise ContractValidationError(
+                "Inconsistent observation pages from browser worker",
+                stage="explore",
+                code="scope-denied",
+            )
         self._issued_pages_by_snapshot[primary.snapshot_id] = all_pages
-        for idx, page_obs in enumerate(all_pages):
-            self._issued_observations[page_obs.obs_id] = page_obs
-            for ctrl in page_obs.controls:
-                self._issued_controls[ctrl.id] = (page_obs.stage, ctrl.target)
-            if page_obs.next_cursor is not None and idx + 1 < len(all_pages):
-                self._cursor_pages[page_obs.next_cursor] = all_pages[idx + 1]
 
     def _ensure_baseline_worker(self) -> BrowserWorkerClient:
         if self._baseline_worker is None:
             worker = BrowserWorkerClient(caps=self.caps)
-            worker.open_session(
-                self.server.entry_url,
-                registry=self.registry,
-                expected_tree_hash=self.server.snapshot.manifest.tree_hash,
-                session_id=self.session_id,
-                cancel_event=self.cancel_event,
-            )
+            try:
+                worker.open_session(
+                    self.server.entry_url,
+                    registry=self.registry,
+                    expected_tree_hash=self.server.snapshot.manifest.tree_hash,
+                    session_id=self.session_id,
+                    cancel_event=self.cancel_event,
+                )
+            except BaseException:
+                worker.close()
+                raise
             self._baseline_worker = worker
         return self._baseline_worker
 
@@ -309,6 +335,14 @@ class BrowserToolSession:
             elapsed_ms=elapsed,
             code=err_code,
         )
+        if isinstance(envelope, ToolSuccessEnvelope):
+            obs = envelope.obs
+            self._issued_observations[obs.obs_id] = obs
+            for ctrl in obs.controls:
+                self._issued_controls[ctrl.id] = (obs.stage, ctrl.target)
+            if obs.next_cursor is not None:
+                pages = self._issued_pages_by_snapshot[obs.snapshot_id]
+                self._cursor_pages[obs.next_cursor] = pages[pages.index(obs) + 1]
         return encoded
 
     def _error_reply(
@@ -408,9 +442,6 @@ class BrowserToolSession:
                         code="stale-ref",
                         retryable=True,
                     )
-                self._issued_observations[cached.obs_id] = cached
-                for ctrl in cached.controls:
-                    self._issued_controls[ctrl.id] = (cached.stage, ctrl.target)
                 return self._finalize_envelope(
                     call_id=call_id,
                     name=DESCRIBE_CONTROLS_NAME,
@@ -427,6 +458,7 @@ class BrowserToolSession:
                     subject_hint=self.subject_hint,
                     cancel_event=self.cancel_event,
                 )
+                self._register_observation_pages(resp.observation, resp.pages)
             except FocusWitnessError as exc:
                 retryable = exc.failure.retryable or exc.failure.code in ("stale-ref",)
                 return self._error_reply(
@@ -447,7 +479,6 @@ class BrowserToolSession:
                     retryable=False,
                 )
 
-            self._register_observation_pages(resp.observation, resp.pages)
             return self._finalize_envelope(
                 call_id=call_id,
                 name=DESCRIBE_CONTROLS_NAME,
@@ -655,14 +686,21 @@ class BrowserToolSession:
 
             # Execute inside a brand-new candidate-only worker context and tear down on exit
             trial_worker = BrowserWorkerClient(caps=self.caps)
+            trial_id = f"tr_{secrets.token_hex(6)}"
+            key_allowance = min(
+                self.caps.max_physical_keys_per_prefix,
+                self.caps.max_cumulative_physical_keys - self.cumulative_keys_used,
+            )
+            execution_started = False
             try:
                 trial_worker.open_session(
                     self.server.entry_url,
                     registry=self.registry,
                     expected_tree_hash=self.server.snapshot.manifest.tree_hash,
-                    session_id=f"tr_{secrets.token_hex(6)}",
+                    session_id=trial_id,
                     cancel_event=self.cancel_event,
                 )
+                execution_started = True
                 exec_resp = trial_worker.execute_prefix(
                     resolved_actions=resolved_actions,
                     expected=self.expected,
@@ -670,11 +708,24 @@ class BrowserToolSession:
                     prior_cumulative_keys=self.cumulative_keys_used,
                     cancel_event=self.cancel_event,
                 )
+                if (
+                    exec_resp.trace.context_id != trial_id
+                    or exec_resp.trace.build_hash != self.server.snapshot.manifest.tree_hash
+                    or exec_resp.trace.run_id != self.run_id
+                    or exec_resp.physical_keys_used > key_allowance
+                ):
+                    raise ContractValidationError(
+                        "Prefix result is outside the current browser capability",
+                        stage="explore",
+                        code="scope-denied",
+                    )
+                self._register_observation_pages(exec_resp.observation, exec_resp.pages)
             except FocusWitnessError as exc:
-                partial_trace = getattr(exc, "partial_trace", None)
-                if isinstance(partial_trace, ExecutionTrace):
-                    used = sum(1 for ev in partial_trace.events if ev.key is not None)
-                    self.cumulative_keys_used += used
+                if execution_started:
+                    used = getattr(exc, "physical_keys_used", None)
+                    self.cumulative_keys_used += (
+                        used if type(used) is int and 0 <= used <= key_allowance else key_allowance
+                    )
                 retryable = exc.failure.code in (
                     "stale-ref",
                     "action-limit",
@@ -696,6 +747,8 @@ class BrowserToolSession:
                     retryable=retryable,
                 )
             except Exception:
+                if execution_started:
+                    self.cumulative_keys_used += key_allowance
                 return self._error_reply(
                     call_id=call_id,
                     name=TRY_PATH_NAME,
@@ -719,7 +772,6 @@ class BrowserToolSession:
                     physical_keys_used=exec_resp.physical_keys_used,
                 )
             )
-            self._register_observation_pages(exec_resp.observation, exec_resp.pages)
             return self._finalize_envelope(
                 call_id=call_id,
                 name=TRY_PATH_NAME,

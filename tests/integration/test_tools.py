@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from focuswitness.browser import BrowserWorkerClient
 from focuswitness.config import RuntimeCaps
 from focuswitness.contracts import (
     Anchor,
@@ -26,7 +27,7 @@ from focuswitness.contracts import (
     canonical_json_str,
     validate_model_json,
 )
-from focuswitness.errors import PolicyViolationError, SdkBoundaryError
+from focuswitness.errors import BrowserBoundaryError, PolicyViolationError, SdkBoundaryError
 from focuswitness.evidence import create_run, load_events
 from focuswitness.fixtures import snapshot as snapshot_build
 from focuswitness.sdk import (
@@ -170,7 +171,7 @@ def test_tools_and_sdk_have_no_playwright_imports_and_preserve_contracts(tmp_pat
 @pytest.mark.sdk_offline
 @pytest.mark.browser
 def test_describe_pagination_byte_cap_foreign_tokens_and_reference_rejection(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rows_html = "\n".join(
         f'<tr><th scope="row">Item{i:02d}</th><td><button type="button">Edit</button></td></tr>'
@@ -209,6 +210,15 @@ def test_describe_pagination_byte_cap_foreign_tokens_and_reference_rejection(
         js="(() => {})();\n",
     )
 
+    observed_pages = []
+    real_observe_pages = BrowserWorkerClient.observe_pages
+
+    def record_pages(worker, **kwargs):
+        response = real_observe_pages(worker, **kwargs)
+        observed_pages.extend(response.pages)
+        return response
+
+    monkeypatch.setattr(BrowserWorkerClient, "observe_pages", record_pages)
     with srv1, srv2:
         sess1 = BrowserToolSession(server=srv1, registry=reg1, expected=CONFIRMED_DELTA)
         sess2 = BrowserToolSession(server=srv2, registry=reg2, expected=CONFIRMED_DELTA)
@@ -218,6 +228,17 @@ def test_describe_pagination_byte_cap_foreign_tokens_and_reference_rejection(
 
             pages: list[Any] = []
             raw = desc1()
+            unpublished_ref = observed_pages[1].controls[0].id
+            assert unpublished_ref not in sess1.issued_control_targets
+            hidden = validate_model_json(
+                ToolResponse, try1([KeyboardAction(op="tab_until", ref=unpublished_ref)])
+            )
+            assert isinstance(hidden, ToolErrorEnvelope) and hidden.code == "stale-ref"
+            assert sess1.cumulative_keys_used == 0
+            hidden_cursor = observed_pages[1].next_cursor
+            assert hidden_cursor is not None
+            hidden = validate_model_json(ToolResponse, desc1(cursor=hidden_cursor))
+            assert isinstance(hidden, ToolErrorEnvelope) and hidden.code == "stale-ref"
             while True:
                 assert len(raw.encode("utf-8")) <= 960
                 env = validate_model_json(ToolResponse, raw, max_bytes=960)
@@ -229,6 +250,8 @@ def test_describe_pagination_byte_cap_foreign_tokens_and_reference_rejection(
                 raw = desc1(cursor=env.obs.next_cursor)
 
             assert len(pages) == 3
+            assert {page.snapshot_id for page in pages} == {pages[0].snapshot_id}
+            assert unpublished_ref in sess1.issued_control_targets
             all_ctrl_ids = [c.id for p in pages for c in p.controls]
             assert len(all_ctrl_ids) == 10
 
@@ -272,6 +295,88 @@ def test_describe_pagination_byte_cap_foreign_tokens_and_reference_rejection(
             assert parsed.code == "scope-denied"
         finally:
             sess_tiny.close()
+
+    def wrong_snapshot(worker, **kwargs):
+        response = real_observe_pages(worker, **kwargs)
+        foreign_page = response.pages[1].model_copy(update={"snapshot_id": "snap_unrelated"})
+        return response.model_copy(
+            update={"pages": (response.observation, foreign_page, *response.pages[2:])}
+        )
+
+    monkeypatch.setattr(BrowserWorkerClient, "observe_pages", wrong_snapshot)
+    with srv1, BrowserToolSession(server=srv1, registry=reg1, expected=CONFIRMED_DELTA) as session:
+        invalid = validate_model_json(ToolResponse, session.invoke_describe_controls())
+        assert isinstance(invalid, ToolErrorEnvelope) and invalid.code == "scope-denied"
+        assert not session.observations and not session.issued_control_targets
+
+
+@pytest.mark.integration
+@pytest.mark.sdk_offline
+@pytest.mark.browser
+def test_baseline_startup_error_reaps_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, server = _make_server(
+        tmp_path,
+        name="startup-fault",
+        html='<!doctype html><html lang="en"><body><button>Edit</button></body></html>',
+        js="(() => {})();",
+    )
+    workers = []
+    start = BrowserWorkerClient._ensure_started
+
+    def fail_after_start(worker, **kwargs):
+        start(worker, **kwargs)
+        assert worker.is_running()
+        workers.append(worker)
+        raise BrowserBoundaryError("Synthetic startup failure", stage="initial", code="timeout")
+
+    monkeypatch.setattr(BrowserWorkerClient, "_ensure_started", fail_after_start)
+    with (
+        server,
+        BrowserToolSession(server=server, registry=registry, expected=CONFIRMED_DELTA) as session,
+    ):
+        reply = validate_model_json(ToolResponse, session.invoke_describe_controls())
+        assert isinstance(reply, ToolErrorEnvelope) and reply.code == "timeout"
+        assert len(workers) == 1 and not workers[0].is_running()
+        assert not session.active_baseline_worker
+
+
+@pytest.mark.integration
+@pytest.mark.sdk_offline
+@pytest.mark.browser
+def test_failed_key_is_charged_when_fault_precedes_trace_event(tmp_path: Path) -> None:
+    registry, server = _make_server(
+        tmp_path,
+        name="navigation-fault",
+        html=(
+            '<!doctype html><html lang="en"><body><h1>Booking</h1>'
+            '<button type="button">Edit</button><script src="app.js" defer></script>'
+            "</body></html>"
+        ),
+        js="""document.querySelector('button').addEventListener('focus', () => {
+          throw new Error('Synthetic focus fault');
+        });""",
+    )
+    caps = RuntimeCaps().tighten(
+        max_logical_ops=1,
+        max_tab_presses_per_macro=1,
+        max_physical_keys_per_prefix=1,
+        max_cumulative_physical_keys=1,
+    )
+    with (
+        server,
+        BrowserToolSession(
+            server=server, registry=registry, expected=CONFIRMED_DELTA, caps=caps
+        ) as session,
+    ):
+        actions = [KeyboardAction(op="key", key="Tab")]
+        failed = validate_model_json(ToolResponse, session.invoke_try_path(actions))
+        assert isinstance(failed, ToolErrorEnvelope) and failed.code == "page-error"
+        assert session.cumulative_keys_used == 1
+        blocked = validate_model_json(ToolResponse, session.invoke_try_path(actions))
+        assert isinstance(blocked, ToolErrorEnvelope) and blocked.code == "budget-exhausted"
+        assert session.cumulative_keys_used == 1
 
 
 # ---------------------------------------------------------------------------

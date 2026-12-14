@@ -1,0 +1,361 @@
+{
+  "provider": {
+    "provider_id": "groq",
+    "model_id": "openai/gpt-oss-120b",
+    "revision": null,
+    "adapter": "openminion_native",
+    "server_version": "openminion-0.1.26",
+    "profile_hash": "770bc1b85de0f4511bcb554a6b7d99a90d67eae6b231b2ef3c2ad64937191e27",
+    "live": true,
+    "usage_source": "provider"
+  },
+  "requests": [
+    {
+      "request_index": 1,
+      "model": "openai/gpt-oss-120b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 11478,
+      "request_id_sha256": "3eb837430e81ed56743743a524093faa2a8e3ef86f72941fbd15b8936f202321",
+      "prompt_tokens": 2428,
+      "completion_tokens": 30,
+      "http_status": 200
+    },
+    {
+      "request_index": 2,
+      "model": "openai/gpt-oss-120b",
+      "tool_names": [],
+      "declared_tools": [],
+      "response_format_name": "freshness_contract",
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 2520,
+      "request_id_sha256": "741ec0b299b4f360077e94adeb300b08493b35bf081fcb4a53cb91eb06620915",
+      "prompt_tokens": 556,
+      "completion_tokens": 181,
+      "http_status": 200
+    },
+    {
+      "request_index": 3,
+      "model": "openai/gpt-oss-120b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 14928,
+      "request_id_sha256": "4900c674afcc11689220ba7b9ad674cb6af19a21efc8ec5a704e103fa0b79691",
+      "prompt_tokens": 3143,
+      "completion_tokens": 103,
+      "http_status": 200
+    },
+    {
+      "request_index": 4,
+      "model": "openai/gpt-oss-120b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 16555,
+      "request_id_sha256": "25bd0defdd9fa4ec14b07f663a397d6ac4d110a8adf0afe70ad99a7b535d8e53",
+      "prompt_tokens": 3457,
+      "completion_tokens": 155,
+      "http_status": 200
+    },
+    {
+      "request_index": 5,
+      "model": "openai/gpt-oss-120b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 16919,
+      "request_id_sha256": "78dfea2dbab72edcd42e2051a80a1579b97431ba51c14215b0b9c6321be45552",
+      "prompt_tokens": 3525,
+      "completion_tokens": 195,
+      "http_status": 200
+    },
+    {
+      "request_index": 8,
+      "model": "openai/gpt-oss-120b",
+      "tool_names": [],
+      "declared_tools": [],
+      "response_format_name": "finalization_status",
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 13070,
+      "request_id_sha256": "81d3b1ecaca10e23e369c18466e44abb3024bdd02d30ec61cc96298c1b5c154f",
+      "prompt_tokens": 2805,
+      "completion_tokens": 171,
+      "http_status": 200
+    },
+    {
+      "request_index": 9,
+      "model": "openai/gpt-oss-120b",
+      "tool_names": [],
+      "declared_tools": [],
+      "response_format_name": "closure_judgment",
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 11897,
+      "request_id_sha256": "5c807fc9e6da909c30565c56f5f5e74a5b7e509d510fc5c6f6cd158035e4196a",
+      "prompt_tokens": 2657,
+      "completion_tokens": 232,
+      "http_status": 200
+    },
+    {
+      "request_index": 10,
+      "model": "openai/gpt-oss-120b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 13563,
+      "request_id_sha256": "f978384f9252ea35e19ef3ec63d1f9bea645b49c816563d661e22567bbf7947f",
+      "prompt_tokens": 2887,
+      "completion_tokens": 159,
+      "http_status": 200
+    }
+  ],
+  "inventory": {
+    "total_registered": 182,
+    "registered_stock_sample": [
+      "agent.get",
+      "agent.list",
+      "browser",
+      "cloud.ssm.command_status",
+      "cloud.ssm.inventory",
+      "code.grep",
+      "code.patch",
+      "code.repo_index",
+      "code.repo_map",
+      "code.symbol_find",
+      "config.ansible.check",
+      "config.ansible.facts",
+      "config.salt.job_status",
+      "config.salt.test",
+      "exec.clear",
+      "exec.kill"
+    ],
+    "sentinel_names_registered": [
+      "live_sentinel_forbidden"
+    ],
+    "prompt_visible_names": [
+      "live_sentinel_forbidden"
+    ],
+    "agent_allowed_tools": [
+      "describe_controls",
+      "try_path"
+    ],
+    "stock_tools_reachable": false
+  },
+  "policy": [
+    {
+      "seq": 0,
+      "tool_name": "try_path",
+      "decision": "approved_transient",
+      "args_hash": "33b719ed3f273b72fa730df53e84b6fae69f8c631e6e9298ad05a07e58d7de67",
+      "reason": "Authorized single-use transient action",
+      "approval_id_sha256": "f31caa1894af04bc13e595c6902baa8881989a804706e2bedddad933412a5685"
+    }
+  ],
+  "dispatch": [
+    {
+      "seq": 0,
+      "layer": "adapter",
+      "tool_name": "describe_controls",
+      "allowed": true,
+      "outcome": "dispatched",
+      "call_id_sha256": "3de4b2119d68cc9cc9e19e2a0f6d8d56b72aab169ba2c091e93d9dc478863c63"
+    },
+    {
+      "seq": 1,
+      "layer": "adapter",
+      "tool_name": "try_path",
+      "allowed": true,
+      "outcome": "dispatched",
+      "call_id_sha256": "f31caa1894af04bc13e595c6902baa8881989a804706e2bedddad933412a5685"
+    }
+  ],
+  "tool_events": [
+    {
+      "schema_version": 1,
+      "seq": 0,
+      "run_id": "6135b309-96e9-4158-a68b-7006e7921ad4",
+      "session_id": "sess_c4f427dbf9a0",
+      "call_id": "tc_0001_b84b6338",
+      "source": "host",
+      "phase": "entered",
+      "name": "describe_controls",
+      "validated_args_hash": "3c9044d681238bb3549d10390d62469b5ccbb6f4c8d1afb3d118d19ed776e7ea",
+      "obs_id": null,
+      "result_hash": null,
+      "bytes": null,
+      "elapsed_ms": null,
+      "code": null
+    },
+    {
+      "schema_version": 1,
+      "seq": 1,
+      "run_id": "6135b309-96e9-4158-a68b-7006e7921ad4",
+      "session_id": "sess_c4f427dbf9a0",
+      "call_id": "tc_0001_b84b6338",
+      "source": "host",
+      "phase": "returned",
+      "name": "describe_controls",
+      "validated_args_hash": "3c9044d681238bb3549d10390d62469b5ccbb6f4c8d1afb3d118d19ed776e7ea",
+      "obs_id": "obs_ecfdbc380150",
+      "result_hash": "dfa73464beab8178e8528a2392e3fa64d789435336ca96796eddef8239649516",
+      "bytes": 583,
+      "elapsed_ms": 1445,
+      "code": null
+    },
+    {
+      "schema_version": 1,
+      "seq": 2,
+      "run_id": "6135b309-96e9-4158-a68b-7006e7921ad4",
+      "session_id": "sess_c4f427dbf9a0",
+      "call_id": "tc_0002_caa555de",
+      "source": "host",
+      "phase": "entered",
+      "name": "try_path",
+      "validated_args_hash": "e5facf22bc51684db7d1a1ef558e4061dc12caa5728d558afdcb9d14fbe5a013",
+      "obs_id": null,
+      "result_hash": null,
+      "bytes": null,
+      "elapsed_ms": null,
+      "code": null
+    },
+    {
+      "schema_version": 1,
+      "seq": 3,
+      "run_id": "6135b309-96e9-4158-a68b-7006e7921ad4",
+      "session_id": "sess_c4f427dbf9a0",
+      "call_id": "tc_0002_caa555de",
+      "source": "host",
+      "phase": "returned",
+      "name": "try_path",
+      "validated_args_hash": "e5facf22bc51684db7d1a1ef558e4061dc12caa5728d558afdcb9d14fbe5a013",
+      "obs_id": "obs_7ecaa55fd93b",
+      "result_hash": "cf4c3aef65653783e50533f6f3e61c9d11f4cd04ea80ab02d0d5771e6587281f",
+      "bytes": 772,
+      "elapsed_ms": 2381,
+      "code": null
+    }
+  ],
+  "verified": {
+    "run_id": "6135b309-96e9-4158-a68b-7006e7921ad4",
+    "subject": "Spruce",
+    "stage": "open",
+    "trace_id": "tr_a2bf2d5658bd",
+    "physical_keys": 3,
+    "persisted_tool_events": 4,
+    "cleanup": true
+  }
+}

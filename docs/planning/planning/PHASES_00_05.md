@@ -583,7 +583,7 @@ python -m pytest -q tests/browser
 
 **Success criteria** Two actual SDK tool completions, no unapproved effect, worker cleaned on success/exception/denial.
 
-**Verification commands or procedure** python -m pytest -q tests/integration/test_exposure.py; python -m pytest -q -m live_model tests/live/test_browser_tools.py
+**Verification commands or procedure** Run `python -m pytest -q tests/integration/test_exposure.py` offline. Run `env FOCUSWITNESS_PHASE5_LIVE=1 python -m pytest -q -x --tb=short -m live_model tests/live/test_browser_tools.py` with the authorized Groq credential and project-local Chromium. The live suite includes one candidate prefix, the four Step 1.2 booking cases under final registration, and the withheld-observation control.
 
 **Expected artifacts** Redacted tool inventory, approvals, body logs and provider evidence.
 

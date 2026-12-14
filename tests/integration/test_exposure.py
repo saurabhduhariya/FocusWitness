@@ -539,6 +539,10 @@ def test_scoped_approval_gate_enforces_preauth_budget_permanence_stale_and_excep
             "actions": [{"op": "tab_until", "ref": delta_ref}, {"op": "key", "key": "Enter"}]
         }
 
+        no_authorizer = ScopedApprovalGate(tool_session=session, caps=session.caps)
+        assert not no_authorizer(TRY_PATH_NAME, valid_try_args, "aid-no-operator")
+        assert no_authorizer.outcomes[-1].decision == "denied_callback"
+
         op_calls = 0
 
         def counting_allow(name: str, args: dict[str, Any], aid: str) -> str:

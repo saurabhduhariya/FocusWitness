@@ -64,6 +64,8 @@ from focuswitness.tools import (
 )
 
 DEFAULT_CONTROL_SCHEMAS: frozenset[str] = frozenset({"respond", "clarify", "submit_output"})
+_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+_SDK_RUNTIME_LOCK = threading.Lock()
 _IDENTIFIER_CHECK_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
 _PERMANENT_GRANT_VALUES: frozenset[str] = frozenset(
     {"allow_always", "allow_session", "always", "permanent"}
@@ -93,6 +95,7 @@ class WireRequestCapture(CanonicalModel):
     prompt_tokens: NonNegInt | None = None
     completion_tokens: NonNegInt | None = None
     http_status: int | None = None
+    rate_limit: Literal["TPM", "TPD", "unspecified"] | None = None
 
 
 class RuntimeToolInventory(CanonicalModel):
@@ -612,9 +615,26 @@ class ScopedApprovalGate:
                 reason=code,
             )
             return False
+        except Exception:
+            self._record(
+                tool_name=clean_name,
+                approval_id=clean_aid,
+                decision="denied_invalid_args",
+                reason="Approval preflight failed",
+            )
+            return False
 
         args_hash = sha256_canonical(canon_args)
         slot_key = (clean_name, canonical_json_str(canon_args))
+        if self._remaining_slots is None and self._operator_callback is None:
+            self._record(
+                tool_name=clean_name,
+                approval_id=clean_aid,
+                decision="denied_callback",
+                args_hash=args_hash,
+                reason="No operator approval or exact preauthorization",
+            )
+            return False
         if self._remaining_slots is not None:
             if slot_key not in self._remaining_slots:
                 self._record(
@@ -732,6 +752,19 @@ def run_sdk_turn(
 
     summary = validate_sdk_profile_file(profile_path)
     if live:
+        if (
+            summary.provider_id != "groq"
+            or (summary.base_url or "").rstrip("/") != _GROQ_BASE_URL
+            or summary.api_key_env != "GROQ_API_KEY"
+            or extra_tools
+            or not isolate_env
+            or not use_approval_gate
+        ):
+            raise PolicyViolationError(
+                "Live SDK turns require the isolated Groq browser-tool profile",
+                stage="explore",
+                code="scope-denied",
+            )
         if not summary.api_key_env or not os.environ.get(summary.api_key_env):
             raise SdkBoundaryError(
                 "Required provider credential environment variable is missing",
@@ -763,6 +796,12 @@ def run_sdk_turn(
         if tool_exposure_allowed is not None
         else frozenset(declared_shapes)
     )
+    if not allowed_wire_tools.issubset(declared_shapes):
+        raise PolicyViolationError(
+            "Tool exposure must be a subset of explicitly declared tools",
+            stage="explore",
+            code="scope-denied",
+        )
     sentinel_specs: list[Any] = []
     sentinel_names_set: set[str] = set()
     for sentinel_fn in sentinel_tools:
@@ -853,8 +892,9 @@ def run_sdk_turn(
             )
         )
 
-    t0 = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="focuswitness-sdk-") as tmp_dir:
+    # The pinned SDK uses process-wide environment and transport hooks.
+    with _SDK_RUNTIME_LOCK, tempfile.TemporaryDirectory(prefix="focuswitness-sdk-") as tmp_dir:
+        t0 = time.monotonic()
         temp_root = Path(tmp_dir)
         temp_data = temp_root / ".openminion"
         temp_data.mkdir(mode=0o700)
@@ -887,7 +927,21 @@ def run_sdk_turn(
             if not live or request.method != "POST" or str(request.url) != expected_endpoint:
                 return _deny_other_http()
             response = real_httpx_send(client, request, **{**kwargs, "follow_redirects": False})
-            http_meta["status"] = int(response.status_code)
+            http_meta["status"] = response.status_code
+            if response.status_code == 429:
+                try:
+                    # OpenMinion requests a streamed response and reads HTTP errors itself.
+                    # Reading here caches the same bytes for its existing error handler.
+                    response.read()
+                    message = str(response.json().get("error", {}).get("message", ""))
+                except (AttributeError, ValueError, httpx.HTTPError):
+                    message = ""
+                window = re.search(r"\b(TPM|TPD)\b", message)
+                http_meta["rate_limit"] = window[1] if window else "unspecified"
+                retry_after = response.headers.get("retry-after", "").strip()
+                http_meta["retry_after"] = (
+                    retry_after if re.fullmatch(r"\d{1,6}", retry_after) else None
+                )
             hdr_req_id = str(
                 response.headers.get("x-request-id")
                 or response.headers.get("groq-request-id")
@@ -973,6 +1027,8 @@ def run_sdk_turn(
 
             http_meta["status"] = None
             http_meta["request_id"] = ""
+            http_meta["rate_limit"] = None
+            http_meta["retry_after"] = None
             resp_meta_arg = kwargs.get("response_metadata")
             resp_meta_sink = resp_meta_arg if isinstance(resp_meta_arg, dict) else {}
             if live:
@@ -992,14 +1048,25 @@ def run_sdk_turn(
                     wait_s = ((reserve - rem) * 60.0 / lim) - (time.monotonic() - measured_at)
                     if wait_s > 0 and (time.monotonic() - t0) + wait_s + 1.0 < eff_timeout:
                         time.sleep(wait_s + 1.0)
-                result = real_http_post(
-                    **{
-                        **kwargs,
-                        "payload": bounded,
-                        "response_metadata": resp_meta_sink,
-                        "allow_curl_fallback": False,
-                    }
-                )
+                try:
+                    result = real_http_post(
+                        **{
+                            **kwargs,
+                            "payload": bounded,
+                            "response_metadata": resp_meta_sink,
+                            "allow_curl_fallback": False,
+                        }
+                    )
+                except Exception:
+                    wire_captures.append(
+                        cap.model_copy(
+                            update={
+                                "http_status": http_meta["status"],
+                                "rate_limit": http_meta["rate_limit"],
+                            }
+                        )
+                    )
+                    raise
             else:
                 assert transport is not None
                 result = transport(wire_requests, payload)
@@ -1014,6 +1081,7 @@ def run_sdk_turn(
                     "prompt_tokens": p_tok if type(p_tok) is int and p_tok >= 0 else None,
                     "completion_tokens": c_tok if type(c_tok) is int and c_tok >= 0 else None,
                     "http_status": http_meta.get("status"),
+                    "rate_limit": http_meta["rate_limit"],
                 }
             )
             wire_captures.append(cap)
@@ -1341,11 +1409,19 @@ def run_sdk_turn(
                     if cancel_event is not None and cancel_event.is_set()
                     else ("timeout" if "timeout" in safe.lower() else "provider-unavailable")
                 )
+                status = http_meta["status"]
+                if live:
+                    if status == 429:
+                        safe = f"Groq rate limit ({http_meta['rate_limit']})"
+                        if http_meta["retry_after"] is not None:
+                            safe += f". Provider retry estimate {http_meta['retry_after']} s"
+                    else:
+                        safe = f"HTTP {status}" if status is not None else type(exc).__name__
                 raise SdkBoundaryError(
-                    f"SDK agent turn failed: {type(exc).__name__}: {safe}",
+                    f"SDK agent turn failed: {safe}",
                     stage="explore",
                     code=code,
-                ) from exc
+                ) from (None if live else exc)
             finally:
                 if runtime is not None:
                     for sname in sentinel_names:

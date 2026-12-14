@@ -231,6 +231,7 @@ class WorkerErrorResponse(CanonicalModel):
     faults: tuple[Slug, ...] = ()
     blocked_requests: tuple[str, ...] = ()
     partial_trace: ExecutionTrace | None = None
+    physical_keys_used: NonNegInt | None = None
 
 
 WorkerResponse = Annotated[
@@ -566,6 +567,7 @@ class BrowserWorkerClient:
             if isinstance(resp, WorkerErrorResponse):
                 error = BrowserBoundaryError(resp.failure)
                 error.partial_trace = resp.partial_trace  # type: ignore[attr-defined]
+                error.physical_keys_used = resp.physical_keys_used  # type: ignore[attr-defined]
                 raise error
             return resp
 
@@ -1041,6 +1043,7 @@ class _WorkerSessionState:
             cap.dispose()
 
     def execute_prefix(self, request: ExecutePrefixRequest) -> PrefixExecutedResponse:
+        self.keyboard_budget.reset_prefix()
         self.check_boundary("initial")
         expected = request.expected
         activation = (
@@ -1411,15 +1414,24 @@ def _run_worker_loop(req_fd: int, resp_fd: int) -> int:
                         faults=tuple(session.faults),
                         blocked_requests=tuple(session.blocked_requests),
                         partial_trace=getattr(exc, "partial_trace", None),
+                        physical_keys_used=(
+                            session.keyboard_budget.prefix_keys_used
+                            if isinstance(req, ExecutePrefixRequest)
+                            else None
+                        ),
                     ),
                 )
             except Exception as exc:
+                error = session.first_violation() or _worker_error(
+                    "application-error", f"Browser operation failed: {type(exc).__name__}"
+                )
+                if isinstance(req, ExecutePrefixRequest):
+                    error = error.model_copy(
+                        update={"physical_keys_used": session.keyboard_budget.prefix_keys_used}
+                    )
                 _write_pipe_line(
                     resp_fd,
-                    session.first_violation()
-                    or _worker_error(
-                        "application-error", f"Browser operation failed: {type(exc).__name__}"
-                    ),
+                    error,
                 )
 
     finally:
