@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -15,8 +16,13 @@ from pathlib import Path
 from typing import Any, Literal
 from unittest.mock import patch
 
+import httpx
 from openminion import Agent, APIRuntime
+from openminion.modules.brain.adapters.tool import runtime as brain_tool
+from openminion.modules.brain.runner import delegates as brain_delegates
 from openminion.modules.llm.providers.openai import adapter as openai_adapter
+from openminion.modules.tool import executor as tool_executor
+from openminion.modules.tool.base import ToolExecutionResult
 from openminion.modules.tool.framework import derive_tool_specs
 
 from focuswitness.config import (
@@ -28,16 +34,24 @@ from focuswitness.config import (
 )
 from focuswitness.contracts import (
     CanonicalModel,
+    DescribeControlsArgs,
     IdentifierName,
+    KeyboardAction,
     NonNegInt,
     PosInt,
     ProviderMeta,
+    Sha256Hex,
     ShortText,
+    StrictBool,
     ToolEvent,
+    TryPathArgs,
     canonical_json_str,
+    sha256_bytes,
+    sha256_canonical,
 )
 from focuswitness.errors import (
     ContractValidationError,
+    FocusWitnessError,
     PolicyViolationError,
     SdkBoundaryError,
     sanitize_summary,
@@ -50,6 +64,10 @@ from focuswitness.tools import (
 )
 
 DEFAULT_CONTROL_SCHEMAS: frozenset[str] = frozenset({"respond", "clarify", "submit_output"})
+_IDENTIFIER_CHECK_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
+_PERMANENT_GRANT_VALUES: frozenset[str] = frozenset(
+    {"allow_always", "allow_session", "always", "permanent"}
+)
 
 
 class WireToolShape(CanonicalModel):
@@ -71,6 +89,63 @@ class WireRequestCapture(CanonicalModel):
     has_legacy_functions: bool = False
     parallel_tool_calls: bool | None = None
     input_bytes: NonNegInt
+    request_id_sha256: Sha256Hex | None = None
+    prompt_tokens: NonNegInt | None = None
+    completion_tokens: NonNegInt | None = None
+    http_status: int | None = None
+
+
+class RuntimeToolInventory(CanonicalModel):
+    """Redacted snapshot of OpenMinion runtime tools vs agent-exposed tools."""
+
+    total_registered: NonNegInt
+    registered_stock_sample: tuple[str, ...] = ()
+    sentinel_names_registered: tuple[str, ...] = ()
+    prompt_visible_names: tuple[str, ...] = ()
+    agent_allowed_tools: tuple[str, ...] = ()
+    stock_tools_reachable: StrictBool = False
+
+
+PolicyDecisionKind = Literal[
+    "auto_allowed",
+    "approved_transient",
+    "denied_callback",
+    "denied_callback_exception",
+    "denied_permanent_grant",
+    "denied_policy_omitted_callback",
+    "denied_unknown_or_disallowed",
+    "denied_invalid_args",
+    "denied_budget",
+    "denied_stale_ref",
+    "denied_allowlist",
+]
+
+
+class SdkPolicyOutcome(CanonicalModel):
+    """Per-attempt policy evaluation or approval callback decision outcome."""
+
+    seq: NonNegInt
+    tool_name: str
+    approval_id: str | None = None
+    decision: PolicyDecisionKind
+    args_hash: Sha256Hex | None = None
+    reason: ShortText | None = None
+
+
+class SdkDispatchRecord(CanonicalModel):
+    """Effective runtime dispatch check captured at adapter/executor boundary."""
+
+    seq: NonNegInt
+    layer: Literal["adapter", "executor"]
+    tool_name: str
+    call_id: str | None = None
+    allowed: StrictBool
+    outcome: Literal[
+        "dispatched",
+        "blocked_unapproved",
+        "blocked_sentinel",
+        "blocked_unknown",
+    ]
 
 
 @dataclass(slots=True)
@@ -87,6 +162,9 @@ class SdkTurnResult:
     raw_metadata: Mapping[str, Any] = field(default_factory=dict)
     timed_out: bool = False
     cancelled: bool = False
+    runtime_inventory: RuntimeToolInventory | None = None
+    policy_outcomes: tuple[SdkPolicyOutcome, ...] = ()
+    dispatch_records: tuple[SdkDispatchRecord, ...] = ()
 
 
 ProviderTransport = Callable[[int, dict[str, Any]], dict[str, Any]]
@@ -116,22 +194,91 @@ def _extract_declared_tool_shapes(tools: Sequence[Callable[..., Any]]) -> dict[s
     return shapes
 
 
+def _resolve_local_schema_refs(
+    node: Any,
+    defs: Mapping[str, Any],
+    *,
+    seen: frozenset[str] = frozenset(),
+) -> Any:
+    if isinstance(node, list):
+        return [_resolve_local_schema_refs(item, defs, seen=seen) for item in node]
+    if not isinstance(node, Mapping):
+        return node
+
+    out = dict(node)
+    out.pop("title", None)
+    ref = out.pop("$ref", None)
+    if isinstance(ref, str) and ref.startswith("#/$defs/"):
+        ref_name = ref.removeprefix("#/$defs/")
+        target = defs.get(ref_name)
+        if isinstance(target, Mapping) and ref_name not in seen:
+            resolved = _resolve_local_schema_refs(target, defs, seen=seen | {ref_name})
+            if isinstance(resolved, dict):
+                merged = dict(resolved)
+                for k, v in out.items():
+                    if k != "description" or k not in merged:
+                        merged[k] = _resolve_local_schema_refs(v, defs, seen=seen)
+                return merged
+
+    return {
+        k: _resolve_local_schema_refs(v, defs, seen=seen) for k, v in out.items() if k != "$defs"
+    }
+
+
+def _annotate_wire_tool_hints(fn_name: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Attach concise field descriptions so function-calling models respect disjoint unions."""
+    props = params.get("properties")
+    if not isinstance(props, dict):
+        return params
+    if fn_name == DESCRIBE_CONTROLS_NAME and isinstance(props.get("cursor"), dict):
+        props["cursor"] = {
+            **props["cursor"],
+            "minLength": 1,
+            "description": "Opaque cursor from obs.next_cursor; omit completely for initial baseline.",
+        }
+    elif fn_name == TRY_PATH_NAME and isinstance(props.get("actions"), dict):
+        items = props["actions"].get("items")
+        if isinstance(items, dict) and isinstance(items.get("properties"), dict):
+            item_props = dict(items["properties"])
+            if isinstance(item_props.get("op"), dict):
+                item_props["op"] = {
+                    **item_props["op"],
+                    "description": "'tab_until' (with ref only) or 'key' (with key only).",
+                }
+            if isinstance(item_props.get("ref"), dict):
+                item_props["ref"] = {
+                    **item_props["ref"],
+                    "description": "Required ONLY when op=='tab_until'; MUST omit when op=='key'.",
+                }
+            if isinstance(item_props.get("key"), dict):
+                item_props["key"] = {
+                    **item_props["key"],
+                    "description": "Required ONLY when op=='key'; MUST omit when op=='tab_until'.",
+                }
+            items["properties"] = item_props
+    return params
+
+
 def _strip_optional_task_update(tool_item: Mapping[str, Any]) -> dict[str, Any]:
     fn = dict(tool_item.get("function") or {})
+    fn_name = str(fn.get("name") or "")
     params = dict(fn.get("parameters") or {})
     props = dict(params.get("properties") or {})
     required = list(params.get("required") or ())
-    if "task_update" not in props or "task_update" in required:
-        return dict(tool_item)
-    props.pop("task_update", None)
-    params["properties"] = props
-    if "$defs" in params and isinstance(params["$defs"], dict):
-        defs = dict(params["$defs"])
-        defs.pop("TaskCondition", None)
-        if defs:
-            params["$defs"] = defs
-        else:
-            params.pop("$defs", None)
+    if "task_update" in props and "task_update" not in required:
+        props.pop("task_update", None)
+        params["properties"] = props
+        if "$defs" in params and isinstance(params["$defs"], dict):
+            defs = dict(params["$defs"])
+            defs.pop("TaskCondition", None)
+            if defs:
+                params["$defs"] = defs
+            else:
+                params.pop("$defs", None)
+    defs_map = params.get("$defs")
+    if isinstance(defs_map, Mapping):
+        params = _resolve_local_schema_refs(params, defs_map)
+    params = _annotate_wire_tool_hints(fn_name, params)
     fn["parameters"] = params
     return {**tool_item, "function": fn}
 
@@ -162,6 +309,11 @@ def _rewrite_standalone_control_schema(functions: Mapping[str, Any]) -> dict[str
         for k, v in props.items()
         if isinstance(v, Mapping)
     }
+    if schema_name == "closure_judgment" and isinstance(clean_props.get("final_answer"), dict):
+        clean_props["final_answer"] = {
+            **clean_props["final_answer"],
+            "type": ["string", "null"],
+        }
     return {
         "type": "json_schema",
         "json_schema": {
@@ -275,6 +427,248 @@ def validate_and_capture_wire_payload(
     )
 
 
+def _canonicalize_standalone_tool_args(
+    tool_name: str,
+    raw_args: Mapping[str, Any],
+    *,
+    caps: RuntimeCaps,
+) -> dict[str, Any]:
+    if not isinstance(raw_args, Mapping):
+        raise ContractValidationError(
+            "Tool arguments must be a mapping", stage="explore", code="invalid-input"
+        )
+    if tool_name == DESCRIBE_CONTROLS_NAME:
+        try:
+            obj = DescribeControlsArgs.model_validate(dict(raw_args), strict=True)
+        except Exception as exc:
+            raise ContractValidationError(
+                "Invalid describe_controls arguments", stage="explore", code="invalid-input"
+            ) from exc
+        return obj.model_dump(mode="json", exclude_none=False)
+    if tool_name == TRY_PATH_NAME:
+        if set(raw_args) - {"actions"} or "actions" not in raw_args:
+            raise ContractValidationError(
+                "try_path expects exactly 'actions'", stage="explore", code="invalid-input"
+            )
+        acts_raw = raw_args["actions"]
+        if not isinstance(acts_raw, Sequence) or isinstance(acts_raw, (str, bytes)):
+            raise ContractValidationError(
+                "actions must be a sequence", stage="explore", code="invalid-input"
+            )
+        if len(acts_raw) > caps.max_logical_ops:
+            raise ContractValidationError(
+                "actions exceed max_logical_ops", stage="explore", code="action-limit"
+            )
+        try:
+            coerced = tuple(
+                act
+                if isinstance(act, KeyboardAction)
+                else KeyboardAction.model_validate(dict(act), strict=True)
+                for act in acts_raw
+            )
+            prefix_args = TryPathArgs(actions=coerced)
+        except Exception as exc:
+            raise ContractValidationError(
+                "Invalid try_path action payload", stage="explore", code="invalid-input"
+            ) from exc
+        return prefix_args.model_dump(mode="json", exclude_none=True)
+    return dict(raw_args)
+
+
+def _classify_operator_decision(
+    raw_decision: Any,
+) -> Literal[
+    "approved_transient",
+    "denied_permanent_grant",
+    "denied_callback",
+]:
+    if type(raw_decision) is bool:
+        return "approved_transient" if raw_decision else "denied_callback"
+    if isinstance(raw_decision, str):
+        norm = raw_decision.strip().lower()
+        if norm in _PERMANENT_GRANT_VALUES:
+            return "denied_permanent_grant"
+        if norm == "allow_once":
+            return "approved_transient"
+        return "denied_callback"
+    if isinstance(raw_decision, Mapping):
+        if raw_decision.get("permanent") is True:
+            return "denied_permanent_grant"
+        val = (
+            str(
+                raw_decision.get("decision")
+                or raw_decision.get("choice")
+                or raw_decision.get("grant")
+                or ""
+            )
+            .strip()
+            .lower()
+        )
+        if val in _PERMANENT_GRANT_VALUES:
+            return "denied_permanent_grant"
+        if val == "allow_once":
+            return "approved_transient"
+    return "denied_callback"
+
+
+class ScopedApprovalGate:
+    """Transient single-use approval mapper enforcing canonical args, budgets, and non-permanence."""
+
+    def __init__(
+        self,
+        *,
+        allowed_tools: Collection[str] = (DESCRIBE_CONTROLS_NAME, TRY_PATH_NAME),
+        tool_session: BrowserToolSession | None = None,
+        caps: RuntimeCaps = DEFAULT_CAPS,
+        operator_callback: Callable[..., Any] | None = None,
+        preauthorized_calls: Sequence[tuple[str, Mapping[str, Any]]] | None = None,
+    ) -> None:
+        self._allowed_tools = frozenset(allowed_tools)
+        self._tool_session = tool_session
+        self._caps = caps
+        self._operator_callback = operator_callback
+        self._seen_approval_ids: set[str] = set()
+        self._outcomes: list[SdkPolicyOutcome] = []
+        self._seq = 0
+        self._remaining_slots: list[tuple[str, str]] | None = None
+        if preauthorized_calls is not None:
+            slots: list[tuple[str, str]] = []
+            for tname, targs in preauthorized_calls:
+                canon = (
+                    tool_session.validate_tool_call_preflight(tname, targs)
+                    if tool_session is not None
+                    else _canonicalize_standalone_tool_args(tname, targs, caps=caps)
+                )
+                slots.append((tname, canonical_json_str(canon)))
+            self._remaining_slots = slots
+
+    @property
+    def outcomes(self) -> tuple[SdkPolicyOutcome, ...]:
+        return tuple(self._outcomes)
+
+    def _record(
+        self,
+        *,
+        tool_name: str,
+        approval_id: str | None,
+        decision: PolicyDecisionKind,
+        args_hash: str | None = None,
+        reason: str | None = None,
+    ) -> None:
+        seq = self._seq
+        self._seq += 1
+        self._outcomes.append(
+            SdkPolicyOutcome(
+                seq=seq,
+                tool_name=tool_name,
+                approval_id=approval_id,
+                decision=decision,
+                args_hash=args_hash,
+                reason=sanitize_summary(reason, max_len=160) if reason else None,
+            )
+        )
+
+    def evaluate(self, tool_name: str, raw_args: Mapping[str, Any], approval_id: str) -> bool:
+        """Validate canonical args/budget/transient ID and delegate to optional operator callback."""
+        clean_name = str(tool_name or "").strip()
+        clean_aid = str(approval_id or "").strip()
+        if not clean_aid or clean_aid in self._seen_approval_ids:
+            self._record(
+                tool_name=clean_name or "<empty>",
+                approval_id=clean_aid or None,
+                decision="denied_stale_ref",
+                reason="Missing or already-consumed approval_id",
+            )
+            return False
+        self._seen_approval_ids.add(clean_aid)
+
+        if clean_name not in self._allowed_tools:
+            self._record(
+                tool_name=clean_name or "<empty>",
+                approval_id=clean_aid,
+                decision="denied_unknown_or_disallowed",
+                reason="Tool outside allowed transient scope",
+            )
+            return False
+
+        try:
+            canon_args = (
+                self._tool_session.validate_tool_call_preflight(clean_name, raw_args)
+                if self._tool_session is not None
+                else _canonicalize_standalone_tool_args(clean_name, raw_args, caps=self._caps)
+            )
+        except FocusWitnessError as exc:
+            code = exc.failure.code
+            if code == "stale-ref":
+                decision: PolicyDecisionKind = "denied_stale_ref"
+            elif code in ("budget-exhausted", "timeout", "user-cancelled"):
+                decision = "denied_budget"
+            else:
+                decision = "denied_invalid_args"
+            self._record(
+                tool_name=clean_name,
+                approval_id=clean_aid,
+                decision=decision,
+                reason=code,
+            )
+            return False
+
+        args_hash = sha256_canonical(canon_args)
+        slot_key = (clean_name, canonical_json_str(canon_args))
+        if self._remaining_slots is not None:
+            if slot_key not in self._remaining_slots:
+                self._record(
+                    tool_name=clean_name,
+                    approval_id=clean_aid,
+                    decision="denied_unknown_or_disallowed",
+                    args_hash=args_hash,
+                    reason="Arguments do not match preauthorized exact transient action",
+                )
+                return False
+
+        if self._operator_callback is not None:
+            try:
+                raw_decision = self._operator_callback(clean_name, canon_args, clean_aid)
+            except Exception as exc:
+                self._record(
+                    tool_name=clean_name,
+                    approval_id=clean_aid,
+                    decision="denied_callback_exception",
+                    args_hash=args_hash,
+                    reason=f"Callback raised {type(exc).__name__}",
+                )
+                return False
+            mapped = _classify_operator_decision(raw_decision)
+            if mapped != "approved_transient":
+                self._record(
+                    tool_name=clean_name,
+                    approval_id=clean_aid,
+                    decision=mapped,
+                    args_hash=args_hash,
+                    reason=(
+                        "Permanent grants are prohibited"
+                        if mapped == "denied_permanent_grant"
+                        else "Operator denied invocation"
+                    ),
+                )
+                return False
+
+        if self._remaining_slots is not None:
+            self._remaining_slots.remove(slot_key)
+
+        self._record(
+            tool_name=clean_name,
+            approval_id=clean_aid,
+            decision="approved_transient",
+            args_hash=args_hash,
+            reason="Authorized single-use transient action",
+        )
+        return True
+
+    def __call__(self, tool_name: str, raw_args: dict[str, Any], approval_id: str) -> bool:
+        return self.evaluate(tool_name, raw_args, approval_id)
+
+
 def _sanitized_temp_profile(profile_path: Path, summary: SdkProfileSummary) -> str:
     """Load, verify secret-free, and normalize the agent profile JSON for temp workspace."""
     raw = json.loads(profile_path.read_text(encoding="utf-8"))
@@ -305,7 +699,9 @@ def run_sdk_turn(
     extra_tools: Sequence[Callable[..., Any]] = (),
     caps: RuntimeCaps = DEFAULT_CAPS,
     timeout_seconds: float | None = None,
-    approval_callback: Callable[[str, dict[str, Any], str], bool] | None = None,
+    approval_callback: Callable[[str, dict[str, Any], str], Any] | None = None,
+    approval_gate: ScopedApprovalGate | None = None,
+    use_approval_gate: bool = True,
     cancel_event: threading.Event | None = None,
     live: bool = False,
     transport: ProviderTransport | None = None,
@@ -315,6 +711,10 @@ def run_sdk_turn(
     max_completion_tokens: int = 512,
     reasoning_effort: str = "low",
     tool_exposure_allowed: Collection[str] | None = None,
+    sentinel_tools: Sequence[Callable[..., Any]] = (),
+    sentinel_prompt_visible: bool = False,
+    isolate_env: bool = True,
+    record_denials_in_session: bool = False,
 ) -> SdkTurnResult:
     """Create a fresh isolated APIRuntime + Agent, execute one bounded turn, and clean up."""
     if live and transport is not None:
@@ -363,6 +763,21 @@ def run_sdk_turn(
         if tool_exposure_allowed is not None
         else frozenset(declared_shapes)
     )
+    sentinel_specs: list[Any] = []
+    sentinel_names_set: set[str] = set()
+    for sentinel_fn in sentinel_tools:
+        builder = getattr(sentinel_fn, "tool_family_spec", None)
+        if not callable(builder):
+            raise ContractValidationError(
+                "Sentinel tools must be decorated with @openminion.tool",
+                stage="explore",
+                code="invalid-input",
+            )
+        for spec in derive_tool_specs(builder()):
+            sentinel_specs.append(spec)
+            sentinel_names_set.add(spec.name.strip())
+    sentinel_names = frozenset(sentinel_names_set)
+
     expected_endpoint = (
         f"{summary.base_url.rstrip('/')}/chat/completions" if summary.base_url else ""
     )
@@ -372,6 +787,71 @@ def run_sdk_turn(
     wire_requests = 0
     adapter_name = f"openminion_{summary.tool_call_strategy or 'native'}"
     server_ver = f"openminion-{pkg_version('openminion')}"
+
+    active_gate = approval_gate
+    if active_gate is None and approval_callback is not None and use_approval_gate:
+        active_gate = ScopedApprovalGate(
+            allowed_tools=allowed_wire_tools,
+            tool_session=tool_session,
+            caps=caps,
+            operator_callback=approval_callback,
+        )
+    effective_approval_cb: Callable[[str, dict[str, Any], str], Any] | None = (
+        active_gate if active_gate is not None else approval_callback
+    )
+
+    policy_outcomes: list[SdkPolicyOutcome] = []
+    dispatch_records: list[SdkDispatchRecord] = []
+    stock_names_set: set[str] = set()
+    runtime_inventory: RuntimeToolInventory | None = None
+    http_meta: dict[str, Any] = {"status": None, "quota": None}
+
+    def _add_policy_outcome(
+        *,
+        tool_name: str,
+        decision: PolicyDecisionKind,
+        approval_id: str | None = None,
+        args_hash: str | None = None,
+        reason: str | None = None,
+    ) -> None:
+        policy_outcomes.append(
+            SdkPolicyOutcome(
+                seq=len(policy_outcomes),
+                tool_name=tool_name,
+                approval_id=approval_id,
+                decision=decision,
+                args_hash=args_hash,
+                reason=sanitize_summary(reason, max_len=160) if reason else None,
+            )
+        )
+
+    def _classify_blocked_outcome(
+        tool_name: str,
+    ) -> Literal["blocked_sentinel", "blocked_unapproved", "blocked_unknown"]:
+        if tool_name in sentinel_names:
+            return "blocked_sentinel"
+        if tool_name in stock_names_set:
+            return "blocked_unapproved"
+        return "blocked_unknown"
+
+    def _record_dispatch(
+        *,
+        layer: Literal["adapter", "executor"],
+        tool_name: str,
+        call_id: str | None,
+        allowed: bool,
+        outcome: Literal["dispatched", "blocked_unapproved", "blocked_sentinel", "blocked_unknown"],
+    ) -> None:
+        dispatch_records.append(
+            SdkDispatchRecord(
+                seq=len(dispatch_records),
+                layer=layer,
+                tool_name=tool_name,
+                call_id=call_id,
+                allowed=allowed,
+                outcome=outcome,
+            )
+        )
 
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="focuswitness-sdk-") as tmp_dir:
@@ -383,10 +863,18 @@ def run_sdk_turn(
         os.chmod(cfg_file, 0o600)
 
         env_patch: dict[str, str] = {}
+        if isolate_env:
+            env_patch["HOME"] = str(temp_root)
+            env_patch["OPENMINION_HOME"] = str(temp_root)
+            env_patch["OPENMINION_DATA_ROOT"] = str(temp_data)
         if not live and summary.api_key_env and not os.environ.get(summary.api_key_env):
             env_patch[summary.api_key_env] = "offline-synthetic-sdk-key"
 
         real_http_post = openai_adapter._http_json_post
+        real_httpx_send = httpx.Client.send
+        real_adapter_execute = brain_tool.ToolAdapter.execute
+        real_execute_single_call = tool_executor.execute_single_call
+        real_approve_delegate = brain_delegates._approve_delegate
 
         def _deny_other_http(*_args: Any, **_kwargs: Any) -> Any:
             raise PolicyViolationError(
@@ -394,6 +882,30 @@ def run_sdk_turn(
                 stage="explore",
                 code="scope-denied",
             )
+
+        def _guarded_httpx_send(client: Any, request: Any, **kwargs: Any) -> Any:
+            if not live or request.method != "POST" or str(request.url) != expected_endpoint:
+                return _deny_other_http()
+            response = real_httpx_send(client, request, **{**kwargs, "follow_redirects": False})
+            http_meta["status"] = int(response.status_code)
+            hdr_req_id = str(
+                response.headers.get("x-request-id")
+                or response.headers.get("groq-request-id")
+                or ""
+            ).strip()
+            if hdr_req_id:
+                http_meta["request_id"] = hdr_req_id
+            rem_raw = str(response.headers.get("x-ratelimit-remaining-tokens", "") or "")
+            lim_raw = str(response.headers.get("x-ratelimit-limit-tokens", "") or "")
+            if (
+                rem_raw.isascii()
+                and rem_raw.isdecimal()
+                and lim_raw.isascii()
+                and lim_raw.isdecimal()
+                and int(lim_raw) > 0
+            ):
+                http_meta["quota"] = (int(rem_raw), int(lim_raw), time.monotonic())
+            return response
 
         def _guarded_post(**kwargs: Any) -> dict[str, Any]:
             nonlocal wire_requests
@@ -458,8 +970,11 @@ def run_sdk_turn(
                 allowed_control_schemas=DEFAULT_CONTROL_SCHEMAS,
                 allow_optional_task_update=not strip_entry_task_update,
             )
-            wire_captures.append(cap)
 
+            http_meta["status"] = None
+            http_meta["request_id"] = ""
+            resp_meta_arg = kwargs.get("response_metadata")
+            resp_meta_sink = resp_meta_arg if isinstance(resp_meta_arg, dict) else {}
             if live:
                 bounded = {
                     **payload,
@@ -469,12 +984,276 @@ def run_sdk_turn(
                 if cap.declared_tools:
                     bounded["parallel_tool_calls"] = False
                 bounded.pop("max_tokens", None)
-                return real_http_post(
-                    **{**kwargs, "payload": bounded, "allow_curl_fallback": False}
+                quota = http_meta.get("quota")
+                if quota is not None:
+                    rem, lim, measured_at = quota
+                    est_prompt = len(canonical_json_str(bounded).encode("utf-8")) // 3
+                    reserve = min(lim, est_prompt + max_completion_tokens)
+                    wait_s = ((reserve - rem) * 60.0 / lim) - (time.monotonic() - measured_at)
+                    if wait_s > 0 and (time.monotonic() - t0) + wait_s + 1.0 < eff_timeout:
+                        time.sleep(wait_s + 1.0)
+                result = real_http_post(
+                    **{
+                        **kwargs,
+                        "payload": bounded,
+                        "response_metadata": resp_meta_sink,
+                        "allow_curl_fallback": False,
+                    }
                 )
+            else:
+                assert transport is not None
+                result = transport(wire_requests, payload)
 
-            assert transport is not None
-            return transport(wire_requests, payload)
+            req_id = str(resp_meta_sink.get("request_id") or http_meta.get("request_id") or "")
+            usage = result.get("usage") if isinstance(result, Mapping) else None
+            p_tok = usage.get("prompt_tokens") if isinstance(usage, Mapping) else None
+            c_tok = usage.get("completion_tokens") if isinstance(usage, Mapping) else None
+            cap = cap.model_copy(
+                update={
+                    "request_id_sha256": sha256_bytes(req_id.encode("utf-8")) if req_id else None,
+                    "prompt_tokens": p_tok if type(p_tok) is int and p_tok >= 0 else None,
+                    "completion_tokens": c_tok if type(c_tok) is int and c_tok >= 0 else None,
+                    "http_status": http_meta.get("status"),
+                }
+            )
+            wire_captures.append(cap)
+            if isinstance(result, Mapping):
+                for choice in result.get("choices") or ():
+                    msg = choice.get("message") if isinstance(choice, Mapping) else None
+                    if not isinstance(msg, Mapping):
+                        continue
+                    for tcall in msg.get("tool_calls") or ():
+                        fn = tcall.get("function") if isinstance(tcall, Mapping) else None
+                        cname = str((fn or {}).get("name") or "").strip()
+                        if (
+                            cname
+                            and (cname not in allowed_wire_tools or cname in sentinel_names)
+                            and cname not in DEFAULT_CONTROL_SCHEMAS
+                        ):
+                            is_known_blocked = cname in sentinel_names or cname in stock_names_set
+                            _add_policy_outcome(
+                                tool_name=cname,
+                                decision=(
+                                    "denied_allowlist"
+                                    if is_known_blocked
+                                    else "denied_unknown_or_disallowed"
+                                ),
+                                reason="Unapproved model tool call stripped before execution",
+                            )
+                            if (
+                                record_denials_in_session
+                                and tool_session is not None
+                                and _IDENTIFIER_CHECK_RE.match(cname)
+                            ):
+                                tool_session.record_denied_call(cname, None, code="scope-denied")
+            return result
+
+        def _guarded_approve_delegate(
+            runner: Any,
+            *,
+            state: Any,
+            command: Any,
+            logger: Any,
+        ) -> Any:
+            cmd_kind = getattr(command, "kind", None)
+            if cmd_kind != "tool":
+                return real_approve_delegate(runner, state=state, command=command, logger=logger)
+            tname = str(getattr(command, "tool_name", "") or "").strip()
+            call_id = str(getattr(command, "command_id", "") or "") or None
+            if tname not in allowed_wire_tools or tname in sentinel_names:
+                outcome = _classify_blocked_outcome(tname)
+                _record_dispatch(
+                    layer="adapter",
+                    tool_name=tname or "<empty>",
+                    call_id=call_id,
+                    allowed=False,
+                    outcome=outcome,
+                )
+                is_known_blocked = tname in sentinel_names or tname in stock_names_set
+                _add_policy_outcome(
+                    tool_name=tname or "<empty>",
+                    decision=(
+                        "denied_allowlist" if is_known_blocked else "denied_unknown_or_disallowed"
+                    ),
+                    reason="Blocked unapproved tool at runner policy boundary",
+                )
+                return brain_delegates.AskUserCommand(
+                    title="Policy denied",
+                    disposition="policy_denied",
+                    question="Tool is outside FocusWitness scope.",
+                    success_criteria={"user_acknowledged": True},
+                )
+            try:
+                out_cmd = real_approve_delegate(runner, state=state, command=command, logger=logger)
+            except Exception as exc:
+                _add_policy_outcome(
+                    tool_name=tname,
+                    approval_id=call_id,
+                    decision="denied_callback_exception",
+                    reason=f"Callback raised {type(exc).__name__}",
+                )
+                return brain_delegates.AskUserCommand(
+                    title="Policy denied",
+                    disposition="policy_denied",
+                    question="Approval callback raised an error; tool did not execute.",
+                    success_criteria={"user_acknowledged": True},
+                )
+            out_kind = getattr(out_cmd, "kind", None)
+            out_title = str(getattr(out_cmd, "title", "") or "")
+            out_disp = str(getattr(out_cmd, "disposition", "") or "")
+            if out_kind == "tool" and effective_approval_cb is None:
+                _add_policy_outcome(
+                    tool_name=tname,
+                    approval_id=call_id,
+                    decision="auto_allowed",
+                    reason="Policy auto-allowed invocation without callback",
+                )
+            elif out_kind == "ask_user" and out_title == "Policy confirmation required":
+                _add_policy_outcome(
+                    tool_name=tname,
+                    approval_id=call_id,
+                    decision="denied_policy_omitted_callback",
+                    reason="Confirmation required with approval_callback omitted",
+                )
+                if (
+                    record_denials_in_session
+                    and tool_session is not None
+                    and _IDENTIFIER_CHECK_RE.match(tname)
+                ):
+                    raw_args = getattr(command, "args", None)
+                    tool_session.record_denied_call(
+                        tname,
+                        raw_args if isinstance(raw_args, Mapping) else None,
+                        code="scope-denied",
+                    )
+            elif (
+                out_kind == "ask_user"
+                and out_disp == "policy_denied"
+                and active_gate is None
+                and effective_approval_cb is not None
+            ):
+                _add_policy_outcome(
+                    tool_name=tname,
+                    approval_id=call_id,
+                    decision="denied_callback",
+                    reason="Operator denied tool execution",
+                )
+            return out_cmd
+
+        def _guarded_adapter_execute(
+            adapter_self: Any, *, command: dict[str, Any], session_id: str, trace_id: str
+        ) -> dict[str, Any]:
+            tname = str(command.get("tool_name", "") or "").strip()
+            call_id = str(command.get("command_id", "") or "") or None
+            if tname not in allowed_wire_tools or tname in sentinel_names:
+                outcome = _classify_blocked_outcome(tname)
+                _record_dispatch(
+                    layer="adapter",
+                    tool_name=tname or "<empty>",
+                    call_id=call_id,
+                    allowed=False,
+                    outcome=outcome,
+                )
+                is_known_blocked = tname in sentinel_names or tname in stock_names_set
+                _add_policy_outcome(
+                    tool_name=tname or "<empty>",
+                    decision="denied_allowlist"
+                    if is_known_blocked
+                    else "denied_unknown_or_disallowed",
+                    reason="Blocked unapproved or disallowed runtime tool",
+                )
+                if (
+                    record_denials_in_session
+                    and tool_session is not None
+                    and _IDENTIFIER_CHECK_RE.match(tname)
+                ):
+                    raw_args = command.get("args")
+                    tool_session.record_denied_call(
+                        tname,
+                        raw_args if isinstance(raw_args, Mapping) else None,
+                        code="scope-denied",
+                    )
+                return brain_tool._tool_allowlist_error(tname)
+
+            res = real_adapter_execute(
+                adapter_self, command=command, session_id=session_id, trace_id=trace_id
+            )
+            status = str(res.get("status", "") or "").strip().lower()
+            err_info = res.get("error") if isinstance(res.get("error"), Mapping) else {}
+            err_code = str(err_info.get("code", "") or "")
+            err_details = (
+                err_info.get("details") if isinstance(err_info.get("details"), Mapping) else {}
+            )
+            if status == "success":
+                _record_dispatch(
+                    layer="adapter",
+                    tool_name=tname,
+                    call_id=call_id,
+                    allowed=True,
+                    outcome="dispatched",
+                )
+            elif err_code == "TOOL_CONFIRM_REQUIRED" and effective_approval_cb is None:
+                _add_policy_outcome(
+                    tool_name=tname,
+                    decision="denied_policy_omitted_callback",
+                    reason="Confirmation required with approval_callback omitted",
+                )
+            elif err_details.get("reason") == "approval_callback_failed" and active_gate is None:
+                _add_policy_outcome(
+                    tool_name=tname,
+                    decision="denied_callback_exception",
+                    reason="Approval callback raised exception",
+                )
+            elif (
+                err_code == "POLICY_DENIED"
+                and active_gate is None
+                and effective_approval_cb is not None
+            ):
+                _add_policy_outcome(
+                    tool_name=tname,
+                    decision="denied_callback",
+                    reason="Operator denied tool execution",
+                )
+            return res
+
+        def _guarded_execute_single_call(
+            registry: Any,
+            *,
+            call: Any,
+            context: Any,
+            **kwargs: Any,
+        ) -> Any:
+            tname = str(getattr(call, "name", "") or "").strip()
+            call_id = str(getattr(call, "id", "") or "") or None
+            if tname not in allowed_wire_tools or tname in sentinel_names:
+                outcome = _classify_blocked_outcome(tname)
+                _record_dispatch(
+                    layer="executor",
+                    tool_name=tname or "<empty>",
+                    call_id=call_id,
+                    allowed=False,
+                    outcome=outcome,
+                )
+                _add_policy_outcome(
+                    tool_name=tname or "<empty>",
+                    decision="denied_allowlist",
+                    reason="Blocked at tool executor boundary",
+                )
+                return ToolExecutionResult(
+                    tool_name=tname or "<empty>",
+                    ok=False,
+                    content="",
+                    error=f"Tool '{tname}' is outside allowed FocusWitness scope.",
+                    call_id=call_id or "",
+                )
+            _record_dispatch(
+                layer="executor",
+                tool_name=tname,
+                call_id=call_id,
+                allowed=True,
+                outcome="dispatched",
+            )
+            return real_execute_single_call(registry, call=call, context=context, **kwargs)
 
         runtime: APIRuntime | None = None
         with (
@@ -486,12 +1265,59 @@ def run_sdk_turn(
             stack.enter_context(
                 patch.object(openai_adapter, "iter_sse_post_lines", _deny_other_http)
             )
+            if live:
+                stack.enter_context(patch.object(httpx.Client, "send", _guarded_httpx_send))
+            stack.enter_context(
+                patch.object(brain_tool.ToolAdapter, "execute", _guarded_adapter_execute)
+            )
+            stack.enter_context(
+                patch.object(tool_executor, "execute_single_call", _guarded_execute_single_call)
+            )
+            stack.enter_context(
+                patch.object(brain_delegates, "_approve_delegate", _guarded_approve_delegate)
+            )
+            stack.enter_context(
+                patch.dict(
+                    brain_delegates.RUNNER_DELEGATES, {"_approve": _guarded_approve_delegate}
+                )
+            )
             try:
                 runtime = APIRuntime.from_config_path(
                     str(cfg_file),
                     home_root=temp_root,
                     data_root=temp_data,
                 )
+                for spec in sentinel_specs:
+                    spec.prompt_visible_runtime_name = sentinel_prompt_visible
+                    runtime.tools.add(spec)
+
+                existing_map = runtime.tools.list()
+                stock_names_set.update(
+                    name
+                    for name in existing_map
+                    if name not in declared_shapes
+                    and name not in DEFAULT_CONTROL_SCHEMAS
+                    and name not in sentinel_names
+                )
+                prompt_vis = tuple(
+                    sorted(
+                        name
+                        for name, sp in existing_map.items()
+                        if bool(getattr(sp, "prompt_visible_runtime_name", False))
+                    )
+                )
+                runtime_inventory = RuntimeToolInventory(
+                    total_registered=len(existing_map),
+                    registered_stock_sample=tuple(sorted(stock_names_set)[:16]),
+                    sentinel_names_registered=tuple(sorted(sentinel_names)),
+                    prompt_visible_names=prompt_vis,
+                    agent_allowed_tools=tuple(sorted(allowed_wire_tools)),
+                    stock_tools_reachable=bool(
+                        (stock_names_set & allowed_wire_tools)
+                        or (sentinel_names & allowed_wire_tools)
+                    ),
+                )
+
                 agent_tools: list[Any] = list(tools_list)
                 with Agent(
                     runtime=runtime,
@@ -503,7 +1329,7 @@ def run_sdk_turn(
                     raw_res = agent.run(
                         user_message,
                         timeout_seconds=eff_timeout,
-                        approval_callback=approval_callback,
+                        approval_callback=effective_approval_cb,
                         cancel_event=cancel_event,
                     )
             except (PolicyViolationError, SdkBoundaryError, ContractValidationError):
@@ -522,6 +1348,11 @@ def run_sdk_turn(
                 ) from exc
             finally:
                 if runtime is not None:
+                    for sname in sentinel_names:
+                        try:
+                            runtime.tools.remove(sname)
+                        except Exception:
+                            pass
                     try:
                         runtime.close()
                     except Exception:
@@ -531,6 +1362,18 @@ def run_sdk_turn(
     prefix = f"{summary.default_agent}: "
     raw_text = str(raw_res.text or "")
     clean_text = raw_text.removeprefix(prefix).strip()
+
+    all_outcomes: list[SdkPolicyOutcome] = []
+    if active_gate is not None:
+        for item in active_gate.outcomes:
+            all_outcomes.append(item.model_copy(update={"seq": len(all_outcomes)}))
+    for item in policy_outcomes:
+        all_outcomes.append(item.model_copy(update={"seq": len(all_outcomes)}))
+
+    if runtime_inventory is not None and any(
+        rec.allowed and rec.tool_name not in allowed_wire_tools for rec in dispatch_records
+    ):
+        runtime_inventory = runtime_inventory.model_copy(update={"stock_tools_reachable": True})
 
     provider_meta = ProviderMeta(
         provider_id=summary.provider_id,
@@ -556,15 +1399,22 @@ def run_sdk_turn(
         cancelled=bool(
             run_state == "cancelled" or (cancel_event is not None and cancel_event.is_set())
         ),
+        runtime_inventory=runtime_inventory,
+        policy_outcomes=tuple(all_outcomes),
+        dispatch_records=tuple(dispatch_records),
     )
 
 
 __all__ = [
     "DEFAULT_CONTROL_SCHEMAS",
     "DESCRIBE_CONTROLS_NAME",
-    "TRY_PATH_NAME",
     "ProviderTransport",
+    "RuntimeToolInventory",
+    "ScopedApprovalGate",
+    "SdkDispatchRecord",
+    "SdkPolicyOutcome",
     "SdkTurnResult",
+    "TRY_PATH_NAME",
     "WireRequestCapture",
     "WireToolShape",
     "run_sdk_turn",

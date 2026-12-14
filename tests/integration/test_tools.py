@@ -879,6 +879,120 @@ def test_sdk_blocks_malformed_args_before_body_denies_unapproved_and_guards_wire
             ],
         }
 
+    def mock_valid_denied(req_idx: int, payload: dict[str, Any]) -> dict[str, Any]:
+        del req_idx
+        resp_fmt = (payload.get("response_format") or {}).get("json_schema") or {}
+        schema_name = resp_fmt.get("name")
+        if schema_name == "freshness_contract":
+            return {
+                "model": "openai/gpt-oss-120b",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(
+                                {
+                                    "intent": "t",
+                                    "domain": "general",
+                                    "time_sensitive": False,
+                                    "needs_live_data": False,
+                                    "needs_sources": False,
+                                    "needs_exact_date": False,
+                                    "answer_mode": "local_only",
+                                    "reason": "ok",
+                                    "confidence": 1.0,
+                                }
+                            ),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+            }
+        if schema_name == "finalization_status":
+            return {
+                "model": "openai/gpt-oss-120b",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(
+                                {
+                                    "status": "final_answer",
+                                    "reasoning": "ok",
+                                    "remaining_work": "",
+                                    "blocking_reason": "",
+                                }
+                            ),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+            }
+        if schema_name == "closure_judgment":
+            return {
+                "model": "openai/gpt-oss-120b",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps(
+                                {
+                                    "satisfied": True,
+                                    "reason": "ok",
+                                    "next_action": "close",
+                                    "final_answer": '{"kind":"clarify","question":"Need clarification","candidates":["c1","c2"]}',
+                                    "mutation_claimed": False,
+                                }
+                            ),
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+            }
+        return {
+            "model": "openai/gpt-oss-120b",
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "denied_call",
+                                "type": "function",
+                                "function": {
+                                    "name": TRY_PATH_NAME,
+                                    "arguments": json.dumps(
+                                        {"actions": [{"op": "key", "key": "Tab"}]}
+                                    ),
+                                },
+                            }
+                        ],
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ],
+        }
+
+    # 1a. Malformed selector arg stopped at ScopedApprovalGate before bothering operator or body
+    bad_prompts: list[str] = []
+    with srv, BrowserToolSession(server=srv, registry=reg, expected=CONFIRMED_DELTA) as bad_session:
+        res_bad = run_sdk_turn(
+            profile_path=GROQ_PROFILE,
+            instructions="Explore.",
+            user_message="Clarify.",
+            tool_session=bad_session,
+            approval_callback=lambda n, _a, _i: bad_prompts.append(n) or False,
+            live=False,
+            transport=mock_malformed_and_denied,
+        )
+        assert bad_session.try_path_calls_used == 0
+        assert bad_session.tool_calls_used == 0
+        assert bad_session.events == ()
+        assert bad_prompts == []
+        assert any(o.decision == "denied_invalid_args" for o in res_bad.policy_outcomes)
+
+    # 1b. Valid KeyboardAction reaches operator approval_callback and denial skips body execution
     approval_prompts: list[str] = []
 
     def deny_approval(tool_name: str, args: dict[str, Any], approval_id: str) -> bool:
@@ -896,7 +1010,7 @@ def test_sdk_blocks_malformed_args_before_body_denies_unapproved_and_guards_wire
                 tool_session=session,
                 approval_callback=deny_approval,
                 live=False,
-                transport=mock_malformed_and_denied,
+                transport=mock_valid_denied,
             )
             assert session.try_path_calls_used == 0
             assert session.tool_calls_used == 0
@@ -904,6 +1018,7 @@ def test_sdk_blocks_malformed_args_before_body_denies_unapproved_and_guards_wire
             assert session.events == ()
             assert res_deny.tool_events == ()
             assert approval_prompts == [TRY_PATH_NAME]
+            assert any(o.decision == "denied_callback" for o in res_deny.policy_outcomes)
             assert res_deny.wire_captures
         finally:
             session.close()

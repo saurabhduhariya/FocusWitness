@@ -53,6 +53,24 @@ if TYPE_CHECKING:
 DESCRIBE_CONTROLS_NAME: IdentifierName = "describe_controls"
 TRY_PATH_NAME: IdentifierName = "try_path"
 
+
+def _parse_try_path_args(actions: Sequence[KeyboardAction | Mapping[str, Any]]) -> TryPathArgs:
+    """Strictly parse a try_path actions sequence into validated TryPathArgs."""
+    if not isinstance(actions, Sequence) or isinstance(actions, (str, bytes)):
+        raise ContractValidationError(
+            "actions must be a sequence",
+            stage="explore",
+            code="invalid-input",
+        )
+    coerced = tuple(
+        act
+        if isinstance(act, KeyboardAction)
+        else KeyboardAction.model_validate(dict(act), strict=True)
+        for act in actions
+    )
+    return TryPathArgs(actions=coerced)
+
+
 DESCRIBE_CONTROLS_DESCRIPTION = (
     "List visible controls and their enclosing labels. Use the returned cursor for the next page."
 )
@@ -147,6 +165,11 @@ class BrowserToolSession:
     def traces(self) -> tuple[RecordedTryTrace, ...]:
         with self._lock:
             return tuple(self._traces)
+
+    @property
+    def active_baseline_worker(self) -> bool:
+        with self._lock:
+            return bool(self._baseline_worker is not None and self._baseline_worker.is_running())
 
     @property
     def issued_control_targets(self) -> dict[Token, SemanticTarget]:
@@ -485,19 +508,86 @@ class BrowserToolSession:
         )
         return tuple(resolved_list)
 
+    def validate_tool_call_preflight(
+        self,
+        tool_name: str,
+        raw_args: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Validate canonical tool args, remaining budgets, and session refs without side effects."""
+        with self._lock:
+            if tool_name not in (DESCRIBE_CONTROLS_NAME, TRY_PATH_NAME):
+                raise PolicyViolationError(
+                    f"Unknown or disallowed tool '{tool_name}'",
+                    stage="explore",
+                    code="scope-denied",
+                )
+            is_try = tool_name == TRY_PATH_NAME
+            budget_err = self._check_session_active_and_budget(is_try_path=is_try)
+            if budget_err is not None:
+                code, _ = budget_err
+                raise PolicyViolationError(
+                    f"Tool session cannot run '{tool_name}': {code}",
+                    stage="explore",
+                    code=code,
+                )
+
+            if not isinstance(raw_args, Mapping):
+                raise ContractValidationError(
+                    "Tool arguments must be a mapping",
+                    stage="explore",
+                    code="invalid-input",
+                )
+
+            if tool_name == DESCRIBE_CONTROLS_NAME:
+                try:
+                    args_obj = DescribeControlsArgs.model_validate(dict(raw_args), strict=True)
+                except Exception as exc:
+                    raise ContractValidationError(
+                        "Invalid describe_controls arguments",
+                        stage="explore",
+                        code="invalid-input",
+                    ) from exc
+                if args_obj.cursor is not None and args_obj.cursor not in self._cursor_pages:
+                    raise PolicyViolationError(
+                        "Cursor not issued in this session",
+                        stage="explore",
+                        code="stale-ref",
+                    )
+                return args_obj.model_dump(mode="json", exclude_none=False)
+
+            extra_keys = set(raw_args) - {"actions"}
+            if extra_keys or "actions" not in raw_args:
+                raise ContractValidationError(
+                    "try_path expects exactly 'actions'",
+                    stage="explore",
+                    code="invalid-input",
+                )
+            try:
+                prefix_args = _parse_try_path_args(raw_args["actions"])
+            except Exception as exc:
+                raw_actions = raw_args.get("actions")
+                code: Slug = (
+                    "action-limit"
+                    if isinstance(raw_actions, Sequence)
+                    and not isinstance(raw_actions, (str, bytes))
+                    and len(raw_actions) > self.caps.max_logical_ops
+                    else "invalid-input"
+                )
+                raise ContractValidationError(
+                    "Invalid try_path actions",
+                    stage="explore",
+                    code=code,
+                ) from exc
+            self._resolve_prefix_in_host(prefix_args)
+            return prefix_args.model_dump(mode="json", exclude_none=True)
+
     def invoke_try_path(self, actions: Sequence[KeyboardAction | Mapping[str, Any]]) -> str:
         """Execute validated keyboard prefix inside a fresh isolated candidate worker."""
         with self._lock:
             t0 = time.monotonic()
             call_id = self._next_call_id()
             try:
-                coerced = [
-                    act
-                    if isinstance(act, KeyboardAction)
-                    else KeyboardAction.model_validate(dict(act), strict=True)
-                    for act in actions
-                ]
-                prefix_args = TryPathArgs(actions=tuple(coerced))
+                prefix_args = _parse_try_path_args(actions)
                 args_hash = sha256_canonical(prefix_args)
                 args_valid = True
             except Exception:
