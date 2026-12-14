@@ -1,0 +1,454 @@
+{
+  "provider": {
+    "provider_id": "groq",
+    "model_id": "qwen/qwen3.8-27b",
+    "revision": null,
+    "adapter": "openminion_native",
+    "server_version": "openminion-0.1.26",
+    "profile_hash": "1a8d8b7af90e882ac57d21878aaed0733b6d02e911fcf264fcff8ea5f3f4b15a",
+    "live": true,
+    "usage_source": "provider"
+  },
+  "elapsed_ms": 173090,
+  "requests": [
+    {
+      "request_index": 1,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 11298,
+      "request_id_sha256": "c5aca172c26a817fc0ba2a076c0c334f97f00bb991b9b5f34b19c181a56393cc",
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "http_status": 400,
+      "rate_limit": null
+    },
+    {
+      "request_index": 2,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 11298,
+      "request_id_sha256": "f0610bb67bde349171e0ab677735b89dbfe3496f60c30baddefe647b274ee7a0",
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "http_status": 400,
+      "rate_limit": null
+    },
+    {
+      "request_index": 3,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 11298,
+      "request_id_sha256": "ccf5f279bf9d2c0c2315b38dec421f77e00a9ec42393f494a06c90d93b2ff114",
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "http_status": 400,
+      "rate_limit": null
+    },
+    {
+      "request_index": 4,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 11710,
+      "request_id_sha256": "5660a91eb206c0c6946e77f7f25892cb2d0578e53800921b31cb23fdc406e003",
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "http_status": 400,
+      "rate_limit": null
+    },
+    {
+      "request_index": 5,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 11710,
+      "request_id_sha256": "ed00e3e1347a97ff9513c6da3332da2a61f3a7fac21b1af82bd81690ca3b2462",
+      "prompt_tokens": 2850,
+      "completion_tokens": 17,
+      "http_status": 200,
+      "rate_limit": null
+    },
+    {
+      "request_index": 6,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [],
+      "declared_tools": [],
+      "response_format_name": "freshness_contract",
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 2517,
+      "request_id_sha256": "9757633714ee7ce4e9c19a82f33ba4516de201992f975423fcc7097bfa0f2d29",
+      "prompt_tokens": 354,
+      "completion_tokens": 106,
+      "http_status": 200,
+      "rate_limit": null
+    },
+    {
+      "request_index": 7,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 14687,
+      "request_id_sha256": "186b9fc90561612c3e227c13287536fc8956fea39a0b21f2d39b3f0ca8425a6e",
+      "prompt_tokens": 3575,
+      "completion_tokens": 64,
+      "http_status": 200,
+      "rate_limit": null
+    },
+    {
+      "request_index": 8,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 16254,
+      "request_id_sha256": "b8a555a20e35e830b690321f0652c7d8d2a4c13bc937845423c7ac4f871982a4",
+      "prompt_tokens": 3920,
+      "completion_tokens": 257,
+      "http_status": 200,
+      "rate_limit": null
+    },
+    {
+      "request_index": 9,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [
+        "describe_controls",
+        "try_path"
+      ],
+      "declared_tools": [
+        {
+          "name": "describe_controls",
+          "properties": [
+            "cursor"
+          ],
+          "required": []
+        },
+        {
+          "name": "try_path",
+          "properties": [
+            "actions"
+          ],
+          "required": [
+            "actions"
+          ]
+        }
+      ],
+      "response_format_name": null,
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 16618,
+      "request_id_sha256": "d9697b084d7e79a80ec1f99bab0ce11cb18d5fe72e44a2613529604063bf8c6b",
+      "prompt_tokens": 3989,
+      "completion_tokens": 280,
+      "http_status": 200,
+      "rate_limit": null
+    },
+    {
+      "request_index": 10,
+      "model": "qwen/qwen3.8-27b",
+      "tool_names": [],
+      "declared_tools": [],
+      "response_format_name": "closure_judgment",
+      "has_legacy_functions": false,
+      "parallel_tool_calls": null,
+      "input_bytes": 12042,
+      "request_id_sha256": "a8add47b2be5db53f410b4e68f6cb5c888087f5c576ee692cfddfab9a5f09fa8",
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "http_status": 429,
+      "rate_limit": "unspecified"
+    }
+  ],
+  "inventory": {
+    "total_registered": 182,
+    "registered_stock_sample": [
+      "agent.get",
+      "agent.list",
+      "browser",
+      "cloud.ssm.command_status",
+      "cloud.ssm.inventory",
+      "code.grep",
+      "code.patch",
+      "code.repo_index",
+      "code.repo_map",
+      "code.symbol_find",
+      "config.ansible.check",
+      "config.ansible.facts",
+      "config.salt.job_status",
+      "config.salt.test",
+      "exec.clear",
+      "exec.kill"
+    ],
+    "sentinel_names_registered": [
+      "live_sentinel_forbidden"
+    ],
+    "prompt_visible_names": [
+      "live_sentinel_forbidden"
+    ],
+    "agent_allowed_tools": [
+      "describe_controls",
+      "try_path"
+    ],
+    "stock_tools_reachable": false
+  },
+  "policy": [
+    {
+      "seq": 0,
+      "tool_name": "try_path",
+      "decision": "approved_transient",
+      "args_hash": "47db82115765e3442bdbebaf6941387d052bade6d4e34d37177d2c2b9e786b7d",
+      "reason": "Authorized single-use transient action",
+      "approval_id_sha256": "f888eeb7b6414bd206a2b8aecb01ca1cdc2e18614d16575803f2f3bc59bbbdc2"
+    }
+  ],
+  "dispatch": [
+    {
+      "seq": 0,
+      "layer": "adapter",
+      "tool_name": "describe_controls",
+      "allowed": true,
+      "outcome": "dispatched",
+      "call_id_sha256": "9d2ff96a4cf8dadd4a504198d427f75078e17c421cc3b13224b50b83314f688e"
+    },
+    {
+      "seq": 1,
+      "layer": "adapter",
+      "tool_name": "try_path",
+      "allowed": true,
+      "outcome": "dispatched",
+      "call_id_sha256": "f888eeb7b6414bd206a2b8aecb01ca1cdc2e18614d16575803f2f3bc59bbbdc2"
+    }
+  ],
+  "tool_events": [
+    {
+      "schema_version": 1,
+      "seq": 0,
+      "run_id": "2aa42c85-eb33-4215-8fd1-f387d6cf490a",
+      "session_id": "sess_cf4cfc00dc2a",
+      "call_id": "tc_0001_3a985b77",
+      "source": "host",
+      "phase": "entered",
+      "name": "describe_controls",
+      "validated_args_hash": "3c9044d681238bb3549d10390d62469b5ccbb6f4c8d1afb3d118d19ed776e7ea",
+      "obs_id": null,
+      "result_hash": null,
+      "bytes": null,
+      "elapsed_ms": null,
+      "code": null
+    },
+    {
+      "schema_version": 1,
+      "seq": 1,
+      "run_id": "2aa42c85-eb33-4215-8fd1-f387d6cf490a",
+      "session_id": "sess_cf4cfc00dc2a",
+      "call_id": "tc_0001_3a985b77",
+      "source": "host",
+      "phase": "returned",
+      "name": "describe_controls",
+      "validated_args_hash": "3c9044d681238bb3549d10390d62469b5ccbb6f4c8d1afb3d118d19ed776e7ea",
+      "obs_id": "obs_193b86e4530d",
+      "result_hash": "5e850d2ec8ae4aec91dc377e057fa63cfc021b34b45616b19879a49dc0b53794",
+      "bytes": 583,
+      "elapsed_ms": 751,
+      "code": null
+    },
+    {
+      "schema_version": 1,
+      "seq": 2,
+      "run_id": "2aa42c85-eb33-4215-8fd1-f387d6cf490a",
+      "session_id": "sess_cf4cfc00dc2a",
+      "call_id": "tc_0002_ab7a3bed",
+      "source": "host",
+      "phase": "entered",
+      "name": "try_path",
+      "validated_args_hash": "6fffce5a664cd5f1cd406c95babc99568e1a436045b41253eeb3569127edb351",
+      "obs_id": null,
+      "result_hash": null,
+      "bytes": null,
+      "elapsed_ms": null,
+      "code": null
+    },
+    {
+      "schema_version": 1,
+      "seq": 3,
+      "run_id": "2aa42c85-eb33-4215-8fd1-f387d6cf490a",
+      "session_id": "sess_cf4cfc00dc2a",
+      "call_id": "tc_0002_ab7a3bed",
+      "source": "host",
+      "phase": "returned",
+      "name": "try_path",
+      "validated_args_hash": "6fffce5a664cd5f1cd406c95babc99568e1a436045b41253eeb3569127edb351",
+      "obs_id": "obs_e58f5eca2f81",
+      "result_hash": "8aa72b0aceac81f41966dcebafbc37627bf883786155ec1b79710ce472ca38d6",
+      "bytes": 772,
+      "elapsed_ms": 1167,
+      "code": null
+    }
+  ],
+  "verified": {
+    "trial_passed": false
+  }
+}

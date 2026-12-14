@@ -46,6 +46,9 @@ from focuswitness.errors import (
     SecretDetectedError,
 )
 
+GROQ_PRIMARY_MODEL = "openai/gpt-oss-120b"
+GROQ_FALLBACK_MODEL = "qwen/qwen3.8-27b"
+
 _HOST_CAP_CEILINGS: dict[str, int] = {
     "startup_timeout_ms": 5_000,
     "stage_wait_ms": 2_000,

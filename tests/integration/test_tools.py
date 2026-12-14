@@ -604,7 +604,17 @@ def test_sdk_runtime_factory_wire_payload_matching_and_end_to_end_turn(tmp_path:
         return tool_name == TRY_PATH_NAME and isinstance(args.get("actions"), list)
 
     def mock_provider(req_idx: int, payload: dict[str, Any]) -> dict[str, Any]:
-        fn_names = [item["function"]["name"] for item in payload.get("tools") or ()]
+        functions = {
+            item["function"]["name"]: item["function"] for item in payload.get("tools") or ()
+        }
+        fn_names = list(functions)
+        if TRY_PATH_NAME in functions:
+            actions = functions[TRY_PATH_NAME]["parameters"]["properties"]["actions"]
+            variants = actions["items"]["oneOf"]
+            assert [variant["required"] for variant in variants] == [["op", "ref"], ["op", "key"]]
+            for variant in variants:
+                assert set(variant["properties"]) == set(variant["required"])
+                assert variant["additionalProperties"] is False
         resp_fmt = (payload.get("response_format") or {}).get("json_schema") or {}
         schema_name = resp_fmt.get("name")
 

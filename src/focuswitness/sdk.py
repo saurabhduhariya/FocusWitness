@@ -17,7 +17,7 @@ from typing import Any, Literal
 from unittest.mock import patch
 
 import httpx
-from openminion import Agent, APIRuntime
+from openminion import Agent, AgentOutputValidationError, APIRuntime
 from openminion.modules.brain.adapters.tool import runtime as brain_tool
 from openminion.modules.brain.runner import delegates as brain_delegates
 from openminion.modules.llm.providers.openai import adapter as openai_adapter
@@ -27,6 +27,8 @@ from openminion.modules.tool.framework import derive_tool_specs
 
 from focuswitness.config import (
     DEFAULT_CAPS,
+    GROQ_FALLBACK_MODEL,
+    GROQ_PRIMARY_MODEL,
     RuntimeCaps,
     SdkProfileSummary,
     assert_no_secrets,
@@ -168,6 +170,7 @@ class SdkTurnResult:
     runtime_inventory: RuntimeToolInventory | None = None
     policy_outcomes: tuple[SdkPolicyOutcome, ...] = ()
     dispatch_records: tuple[SdkDispatchRecord, ...] = ()
+    typed_output: CanonicalModel | None = None
 
 
 ProviderTransport = Callable[[int, dict[str, Any]], dict[str, Any]]
@@ -242,23 +245,26 @@ def _annotate_wire_tool_hints(fn_name: str, params: dict[str, Any]) -> dict[str,
     elif fn_name == TRY_PATH_NAME and isinstance(props.get("actions"), dict):
         items = props["actions"].get("items")
         if isinstance(items, dict) and isinstance(items.get("properties"), dict):
-            item_props = dict(items["properties"])
-            if isinstance(item_props.get("op"), dict):
-                item_props["op"] = {
-                    **item_props["op"],
-                    "description": "'tab_until' (with ref only) or 'key' (with key only).",
-                }
-            if isinstance(item_props.get("ref"), dict):
-                item_props["ref"] = {
-                    **item_props["ref"],
-                    "description": "Required ONLY when op=='tab_until'; MUST omit when op=='key'.",
-                }
-            if isinstance(item_props.get("key"), dict):
-                item_props["key"] = {
-                    **item_props["key"],
-                    "description": "Required ONLY when op=='key'; MUST omit when op=='tab_until'.",
-                }
-            items["properties"] = item_props
+            item_props = KeyboardAction.model_json_schema()["properties"]
+            variants = []
+            for operation, operand in (("tab_until", "ref"), ("key", "key")):
+                value_schema = next(
+                    branch
+                    for branch in item_props[operand]["anyOf"]
+                    if branch.get("type") == "string"
+                )
+                variants.append(
+                    {
+                        "type": "object",
+                        "properties": {
+                            "op": {"type": "string", "enum": [operation]},
+                            operand: value_schema,
+                        },
+                        "required": ["op", operand],
+                        "additionalProperties": False,
+                    }
+                )
+            props["actions"]["items"] = {"oneOf": variants}
     return params
 
 
@@ -328,6 +334,32 @@ def _rewrite_standalone_control_schema(functions: Mapping[str, Any]) -> dict[str
                 "required": list(clean_props),
                 "additionalProperties": False,
             },
+        },
+    }
+
+
+def _typed_response_format(output_type: type[CanonicalModel]) -> dict[str, Any]:
+    schema = output_type.model_json_schema()
+
+    def strict(node: Any) -> Any:
+        if isinstance(node, list):
+            return [strict(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        result = {key: strict(value) for key, value in node.items() if key != "default"}
+        if "const" in result:
+            result["enum"] = [result.pop("const")]
+        if "properties" in result:
+            result["required"] = list(result["properties"])
+            result["additionalProperties"] = False
+        return result
+
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": output_type.__name__,
+            "strict": True,
+            "schema": strict(_resolve_local_schema_refs(schema, schema.get("$defs", {}))),
         },
     }
 
@@ -715,6 +747,7 @@ def run_sdk_turn(
     profile_path: Path,
     instructions: str,
     user_message: str,
+    output_type: type[CanonicalModel] | None = None,
     tool_session: BrowserToolSession | None = None,
     extra_tools: Sequence[Callable[..., Any]] = (),
     caps: RuntimeCaps = DEFAULT_CAPS,
@@ -724,6 +757,7 @@ def run_sdk_turn(
     use_approval_gate: bool = True,
     cancel_event: threading.Event | None = None,
     live: bool = False,
+    allow_groq_fallback: bool = False,
     transport: ProviderTransport | None = None,
     strip_entry_task_update: bool = True,
     rewrite_control_schemas: bool = True,
@@ -736,7 +770,7 @@ def run_sdk_turn(
     isolate_env: bool = True,
     record_denials_in_session: bool = False,
 ) -> SdkTurnResult:
-    """Create a fresh isolated APIRuntime + Agent, execute one bounded turn, and clean up."""
+    """Run one isolated turn. Groq fallback requires consent covering both model IDs."""
     if live and transport is not None:
         raise ContractValidationError(
             "Cannot combine live=True with offline mock transport",
@@ -751,6 +785,12 @@ def run_sdk_turn(
         )
 
     summary = validate_sdk_profile_file(profile_path)
+    if allow_groq_fallback and (not live or summary.model_id != GROQ_PRIMARY_MODEL):
+        raise PolicyViolationError(
+            "Groq fallback requires a live turn configured for GPT-OSS 120B",
+            stage="explore",
+            code="scope-denied",
+        )
     if live:
         if (
             summary.provider_id != "groq"
@@ -824,6 +864,7 @@ def run_sdk_turn(
     profile_json = _sanitized_temp_profile(profile_path, summary)
     wire_captures: list[WireRequestCapture] = []
     wire_requests = 0
+    active_model = summary.model_id
     adapter_name = f"openminion_{summary.tool_call_strategy or 'native'}"
     server_ver = f"openminion-{pkg_version('openminion')}"
 
@@ -844,6 +885,12 @@ def run_sdk_turn(
     stock_names_set: set[str] = set()
     runtime_inventory: RuntimeToolInventory | None = None
     http_meta: dict[str, Any] = {"status": None, "quota": None}
+
+    def _rate_limit_summary() -> str:
+        message = f"Groq rate limit ({http_meta['rate_limit']})"
+        if http_meta["retry_after"] is not None:
+            message += f". Provider retry estimate {http_meta['retry_after']} s"
+        return message
 
     def _add_policy_outcome(
         *,
@@ -962,7 +1009,7 @@ def run_sdk_turn(
             return response
 
         def _guarded_post(**kwargs: Any) -> dict[str, Any]:
-            nonlocal wire_requests
+            nonlocal active_model, wire_requests
             if cancel_event is not None and cancel_event.is_set():
                 raise SdkBoundaryError(
                     "Cancelled before provider request", stage="explore", code="user-cancelled"
@@ -971,6 +1018,8 @@ def run_sdk_turn(
                 raise SdkBoundaryError(
                     "Investigation wall timeout reached", stage="explore", code="timeout"
                 )
+            if http_meta["status"] == 429:
+                raise SdkBoundaryError(_rate_limit_summary())
             if wire_requests >= max_provider_requests:
                 raise PolicyViolationError(
                     f"Provider request count exceeded cap ({max_provider_requests})",
@@ -991,6 +1040,13 @@ def run_sdk_turn(
                 )
 
             payload = dict(kwargs["payload"])
+            if payload.get("model") != summary.model_id:
+                raise PolicyViolationError(
+                    "SDK requested a model outside the approved profile",
+                    stage="explore",
+                    code="scope-denied",
+                )
+            payload["model"] = active_model
             if payload.get("tools") and strip_entry_task_update:
                 payload["tools"] = [_strip_optional_task_update(item) for item in payload["tools"]]
 
@@ -1014,13 +1070,20 @@ def run_sdk_turn(
                         },
                     ]
 
+            if (
+                output_type is not None
+                and not payload.get("tools")
+                and "response_format" not in payload
+            ):
+                payload["response_format"] = _typed_response_format(output_type)
+
             wire_requests += 1
             subset_shapes = {k: v for k, v in declared_shapes.items() if k in allowed_wire_tools}
             cap = validate_and_capture_wire_payload(
                 payload,
                 request_index=wire_requests,
                 declared_shapes=subset_shapes,
-                expected_model=summary.model_id,
+                expected_model=active_model,
                 allowed_control_schemas=DEFAULT_CONTROL_SCHEMAS,
                 allow_optional_task_update=not strip_entry_task_update,
             )
@@ -1049,24 +1112,51 @@ def run_sdk_turn(
                     if wait_s > 0 and (time.monotonic() - t0) + wait_s + 1.0 < eff_timeout:
                         time.sleep(wait_s + 1.0)
                 try:
+                    remaining = eff_timeout - (time.monotonic() - t0)
+                    if remaining <= 0:
+                        raise SdkBoundaryError("Investigation wall timeout reached", code="timeout")
                     result = real_http_post(
                         **{
                             **kwargs,
                             "payload": bounded,
                             "response_metadata": resp_meta_sink,
                             "allow_curl_fallback": False,
+                            "timeout_seconds": min(float(kwargs["timeout_seconds"]), remaining),
                         }
                     )
                 except Exception:
+                    request_id = http_meta["request_id"]
                     wire_captures.append(
                         cap.model_copy(
                             update={
                                 "http_status": http_meta["status"],
                                 "rate_limit": http_meta["rate_limit"],
+                                "request_id_sha256": (
+                                    sha256_bytes(request_id.encode("utf-8")) if request_id else None
+                                ),
                             }
                         )
                     )
+                    if (
+                        allow_groq_fallback
+                        and active_model == GROQ_PRIMARY_MODEL
+                        and http_meta["status"] == 429
+                        and wire_requests < max_provider_requests
+                    ):
+                        # Retry only the rejected HTTP request. Any completed tool calls
+                        # and their receipts remain in the current SDK turn.
+                        active_model = GROQ_FALLBACK_MODEL
+                        http_meta["quota"] = None
+                        http_meta["status"] = None
+                        resp_meta_sink.pop("request_id", None)
+                        return _guarded_post(**kwargs)
                     raise
+                if result.get("model") != active_model:
+                    raise PolicyViolationError(
+                        "Provider returned a model outside the current request",
+                        stage="explore",
+                        code="scope-denied",
+                    )
             else:
                 assert transport is not None
                 result = transport(wire_requests, payload)
@@ -1391,6 +1481,7 @@ def run_sdk_turn(
                     runtime=runtime,
                     agent_id=summary.default_agent,
                     instructions=instructions,
+                    output_type=output_type,
                     tools=agent_tools,
                     forced_tools=None,
                 ) as agent:
@@ -1400,6 +1491,12 @@ def run_sdk_turn(
                         approval_callback=effective_approval_cb,
                         cancel_event=cancel_event,
                     )
+                    if http_meta["status"] == 429:
+                        raise SdkBoundaryError(_rate_limit_summary())
+            except AgentOutputValidationError:
+                raise SdkBoundaryError(
+                    "SDK reply failed typed validation", code="invalid-output"
+                ) from None
             except (PolicyViolationError, SdkBoundaryError, ContractValidationError):
                 raise
             except Exception as exc:
@@ -1412,9 +1509,7 @@ def run_sdk_turn(
                 status = http_meta["status"]
                 if live:
                     if status == 429:
-                        safe = f"Groq rate limit ({http_meta['rate_limit']})"
-                        if http_meta["retry_after"] is not None:
-                            safe += f". Provider retry estimate {http_meta['retry_after']} s"
+                        safe = _rate_limit_summary()
                     else:
                         safe = f"HTTP {status}" if status is not None else type(exc).__name__
                 raise SdkBoundaryError(
@@ -1453,7 +1548,7 @@ def run_sdk_turn(
 
     provider_meta = ProviderMeta(
         provider_id=summary.provider_id,
-        model_id=summary.model_id,
+        model_id=active_model,
         adapter=adapter_name,
         server_version=server_ver,
         profile_hash=summary.profile_hash,
@@ -1478,12 +1573,15 @@ def run_sdk_turn(
         runtime_inventory=runtime_inventory,
         policy_outcomes=tuple(all_outcomes),
         dispatch_records=tuple(dispatch_records),
+        typed_output=raw_res.output if output_type is not None else None,
     )
 
 
 __all__ = [
     "DEFAULT_CONTROL_SCHEMAS",
     "DESCRIBE_CONTROLS_NAME",
+    "GROQ_FALLBACK_MODEL",
+    "GROQ_PRIMARY_MODEL",
     "ProviderTransport",
     "RuntimeToolInventory",
     "ScopedApprovalGate",

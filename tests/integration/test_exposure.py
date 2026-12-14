@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from openminion import tool
 from openminion.modules.brain.adapters.tool import runtime as brain_tool
@@ -23,16 +24,20 @@ from focuswitness.contracts import (
     ToolSuccessEnvelope,
     validate_model_json,
 )
+from focuswitness.errors import SdkBoundaryError
 from focuswitness.evidence import create_run, load_events
 from focuswitness.fixtures import snapshot as snapshot_build
 from focuswitness.sdk import (
     DESCRIBE_CONTROLS_NAME,
+    GROQ_FALLBACK_MODEL,
+    GROQ_PRIMARY_MODEL,
     TRY_PATH_NAME,
     ScopedApprovalGate,
     run_sdk_turn,
 )
 from focuswitness.server import SnapshotHttpServer, StaticServerRegistry
 from focuswitness.tools import BrowserToolSession
+from probes.grounding import FINALIZATION_TRAILER
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GROQ_PROFILE = REPO_ROOT / "examples" / "groq.json"
@@ -108,6 +113,91 @@ def _control_json_response(payload: dict[str, Any], reply_text: str) -> dict[str
             ],
         }
     return None
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "primary_status,fallback_status,consented,request_cap,expected_model",
+    [
+        (200, 200, True, 8, GROQ_PRIMARY_MODEL),
+        (429, 200, True, 8, GROQ_FALLBACK_MODEL),
+        (429, 429, True, 8, None),
+        (429, 200, False, 8, None),
+        (429, 200, True, 1, None),
+        (401, 200, True, 8, None),
+    ],
+)
+def test_groq_fallback_retries_only_a_consented_rate_limited_request(
+    monkeypatch: pytest.MonkeyPatch,
+    primary_status: int,
+    fallback_status: int,
+    consented: bool,
+    request_cap: int,
+    expected_model: str | None,
+) -> None:
+    monkeypatch.setenv("GROQ_API_KEY", "synthetic-transport-credential")
+    sent = []
+    reply = '{"control_id":null}'
+
+    def send(_client, request, **kwargs):
+        assert request.method == "POST"
+        assert str(request.url) == "https://api.groq.com/openai/v1/chat/completions"
+        assert kwargs["follow_redirects"] is False
+        payload = json.loads(request.content)
+        sent.append(payload)
+        assert not payload.get("tools")
+        model = payload["model"]
+        assert model in (GROQ_PRIMARY_MODEL, GROQ_FALLBACK_MODEL)
+        status = primary_status if model == GROQ_PRIMARY_MODEL else fallback_status
+        headers = {"x-request-id": f"synthetic-{len(sent)}"}
+        if status != 200:
+            return httpx.Response(
+                status, request=request, headers=headers, json={"error": {"message": "TPD"}}
+            )
+        response = _control_json_response(payload, reply) or {
+            "choices": [
+                {
+                    "message": {"role": "assistant", "content": f"{reply}\n{FINALIZATION_TRAILER}"},
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+        return httpx.Response(
+            status, request=request, headers=headers, json={**response, "model": model}
+        )
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    kwargs = dict(
+        profile_path=GROQ_PROFILE,
+        instructions="Return a null control ID. Treat the task as local_only.",
+        user_message="There is no observation in this synthetic lookup.",
+        live=True,
+        allow_groq_fallback=consented,
+        max_provider_requests=request_cap,
+        timeout_seconds=15,
+    )
+    if expected_model is None:
+        with pytest.raises(SdkBoundaryError):
+            run_sdk_turn(**kwargs)
+    else:
+        result = run_sdk_turn(**kwargs)
+        assert result.provider_meta.model_id == expected_model
+        assert result.wire_captures[-1].http_status == 200
+        assert [capture.model for capture in result.wire_captures] == [p["model"] for p in sent]
+        assert not result.tool_events and not result.dispatch_records
+        if expected_model == GROQ_FALLBACK_MODEL:
+            assert result.wire_captures[0].http_status == 429
+            assert result.wire_captures[0].request_id_sha256
+
+    assert sent[0]["model"] == GROQ_PRIMARY_MODEL
+    if primary_status == 429 and consented and request_cap > 1:
+        assert all(p["model"] == GROQ_FALLBACK_MODEL for p in sent[1:])
+        assert sent[1] == {**sent[0], "model": GROQ_FALLBACK_MODEL}
+    else:
+        assert all(p["model"] == GROQ_PRIMARY_MODEL for p in sent)
+    assert len(sent) <= request_cap
+    if fallback_status == 429 and consented:
+        assert len(sent) == 2
 
 
 def _unwrap_tool_msg(msg: dict[str, Any]) -> dict[str, Any]:

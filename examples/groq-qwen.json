@@ -1,0 +1,48 @@
+{
+  "default_agent": "focuswitness",
+  "agents": {
+    "focuswitness": {
+      "default_channel": "console",
+      "model_connections": {
+        "groq": {
+          "default": true,
+          "display_name": "Groq",
+          "models": [
+            "qwen/qwen3.8-27b"
+          ],
+          "provider": "groq",
+          "provider_config_overrides": {
+            "api_key_env": "GROQ_API_KEY",
+            "base_url": "https://api.groq.com/openai/v1"
+          }
+        }
+      },
+      "name": "focuswitness",
+      "provider": "groq",
+      "role": "",
+      "system_prompt": "",
+      "thinking": ""
+    }
+  },
+  "enabled_channels": [
+    "console"
+  ],
+  "enabled_plugins": [],
+  "providers": {
+    "groq": {
+      "api_key_env": "GROQ_API_KEY",
+      "base_url": "https://api.groq.com/openai/v1",
+      "model": "qwen/qwen3.8-27b",
+      "timeout_seconds": 60,
+      "tool_call_strategy": "native"
+    }
+  },
+  "runtime": {
+    "daemon_auto_start": false,
+    "debug_enabled": false,
+    "memory_enabled": false,
+    "tool_selection": {
+      "allow_runtime_direct_fallback": false
+    }
+  }
+}

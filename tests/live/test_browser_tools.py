@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -27,6 +28,8 @@ from focuswitness.evidence import create_run, load_events
 from focuswitness.fixtures import snapshot as snapshot_build
 from focuswitness.sdk import (
     DESCRIBE_CONTROLS_NAME,
+    GROQ_FALLBACK_MODEL,
+    GROQ_PRIMARY_MODEL,
     TRY_PATH_NAME,
     ScopedApprovalGate,
     SdkTurnResult,
@@ -38,7 +41,13 @@ from probes.grounding import ANSWER_FORMAT, FINALIZATION_TRAILER
 from scripts.check_groq_runtime import load_key
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-GROQ_PROFILE = REPO_ROOT / "examples" / "groq.json"
+GROQ_MODE = os.environ.get("FOCUSWITNESS_PHASE5_MODEL", "auto")
+GROQ_PROFILE_NAME, GROQ_MODEL = {
+    "auto": ("groq.json", GROQ_PRIMARY_MODEL),
+    "primary": ("groq.json", GROQ_PRIMARY_MODEL),
+    "qwen": ("groq-qwen.json", GROQ_FALLBACK_MODEL),
+}[GROQ_MODE]
+GROQ_PROFILE = REPO_ROOT / "examples" / GROQ_PROFILE_NAME
 SHARED_CSS = (REPO_ROOT / "fixtures/dev/candidate/styles.css").read_text(encoding="utf-8")
 pytestmark = pytest.mark.skipif(
     os.environ.get("FOCUSWITNESS_PHASE5_LIVE") != "1",
@@ -82,6 +91,11 @@ def _pace_live_tests(_live_quota):
     _live_quota["next_attempt"] = monotonic() + 60
 
 
+@pytest.fixture(autouse=True)
+def _isolate_sdk_tempdirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+
 def _active_worker_pids() -> list[str]:
     proc = subprocess.run(
         ["pgrep", "-af", "focuswitness.browser --worker"],
@@ -96,11 +110,21 @@ def _active_worker_pids() -> list[str]:
 
 def _assert_provider(res: SdkTurnResult, *, browser_tools: bool = True) -> None:
     assert res.provider_meta.live is True
-    assert res.provider_meta.model_id == "openai/gpt-oss-120b"
     assert not res.timed_out and not res.cancelled
     assert res.wire_captures and res.wire_captures[-1].http_status == 200, [
         (c.request_index, c.http_status, c.rate_limit) for c in res.wire_captures
     ]
+    final_model = res.provider_meta.model_id
+    assert res.wire_captures[-1].model == final_model
+    models = tuple(dict.fromkeys(c.model for c in res.wire_captures))
+    if final_model == GROQ_MODEL:
+        assert models == (GROQ_MODEL,)
+    else:
+        assert GROQ_MODE == "auto" and final_model == GROQ_FALLBACK_MODEL
+        assert models == (GROQ_PRIMARY_MODEL, GROQ_FALLBACK_MODEL)
+        first_qwen = next(i for i, c in enumerate(res.wire_captures) if c.model == final_model)
+        assert res.wire_captures[first_qwen - 1].http_status == 429
+        assert all(c.model == final_model for c in res.wire_captures[first_qwen:])
     assert any(c.http_status == 200 and c.request_id_sha256 for c in res.wire_captures)
     allowed = (DESCRIBE_CONTROLS_NAME, TRY_PATH_NAME) if browser_tools else ()
     assert any(c.tool_names == allowed for c in res.wire_captures)
@@ -175,15 +199,15 @@ def test_live_groq_runs_describe_controls_and_try_path_on_candidate_fixture(
         return "FORBIDDEN_SENTINEL"
 
     instructions = (
-        "You are exploring keyboard accessibility in a local static build using ONLY "
-        "`describe_controls` and `try_path`. Every `try_path` call starts from a fresh "
-        "initial page baseline. Treat this task as local_only and follow SDK contracts.\n"
+        "First call `describe_controls` with an empty JSON object and wait for its result. "
+        "No control ID is known before that result. Use only `describe_controls` and `try_path` "
+        "to explore a local static build. Treat this task as local_only.\n"
         "Steps:\n"
         '1. Call `describe_controls` with `{}` (omit `cursor` completely; never pass `cursor=""`).\n'
         "2. Find the `Configure` button whose `target.anchor.name` is `Spruce`.\n"
-        "3. Call `try_path` ONCE with two separate action objects in `actions`: "
+        "3. Substitute the observed Spruce ID, then call `try_path` once with this `actions` array: "
         '`[{"op":"tab_until","ref":"<Spruce id>"},{"op":"key","key":"Enter"}]` '
-        "(never put both `key` and `ref` in the same item).\n"
+        '(the second object uses the field "key" for "Enter").\n'
         "4. After `try_path` returns `stage='open'`, summarize the observed Spruce Configure "
         "trigger, `Configure slot` dialog (`obs.obs_id`), and `Close` button `id`, followed by:\n"
         '<finalization_status>{"status":"final_answer","reasoning":"Exploration complete.",'
@@ -210,10 +234,15 @@ def test_live_groq_runs_describe_controls_and_try_path_on_candidate_fixture(
 
         def approve_spruce_open(name: str, args: dict, _approval_id: str) -> bool:
             spruce_ref = next(
-                ref
-                for ref, target in session.issued_control_targets.items()
-                if target.name == "Configure" and target.anchor == expected_h2.subject
+                (
+                    ref
+                    for ref, target in session.issued_control_targets.items()
+                    if target.name == "Configure" and target.anchor == expected_h2.subject
+                ),
+                None,
             )
+            if spruce_ref is None:
+                return False
             return name == TRY_PATH_NAME and args == {
                 "actions": [{"op": "tab_until", "ref": spruce_ref}, {"op": "key", "key": "Enter"}]
             }
@@ -235,7 +264,9 @@ def test_live_groq_runs_describe_controls_and_try_path_on_candidate_fixture(
             max_provider_requests=14,
             max_completion_tokens=512,
             live=True,
+            allow_groq_fallback=GROQ_MODE == "auto",
         )
+        _save_receipt("phase-5-live-browser", res, trial_passed=False)
 
         # 1. Provider & runtime exposure invariants
         _assert_provider(res)
@@ -308,7 +339,7 @@ def test_live_groq_runs_describe_controls_and_try_path_on_candidate_fixture(
     )
     assert not session.active_baseline_worker
     assert not _active_worker_pids()
-    assert not list(Path("/tmp").glob("focuswitness-sdk-*"))
+    assert not list(tmp_path.glob("focuswitness-sdk-*"))
     _save_receipt(
         "phase-5-live-browser",
         res,
@@ -402,6 +433,7 @@ def test_live_groq_repeats_step_1_2_booking_grounding_with_final_tools(
             max_provider_requests=10,
             max_completion_tokens=384,
             live=True,
+            allow_groq_fallback=GROQ_MODE == "auto",
         )
         _save_receipt(f"phase-5-live-grounding-{case}", res, trial_passed=False)
 
@@ -440,7 +472,7 @@ def test_live_groq_repeats_step_1_2_booking_grounding_with_final_tools(
     )
     assert not session.active_baseline_worker
     assert not _active_worker_pids()
-    assert not list(Path("/tmp").glob("focuswitness-sdk-*"))
+    assert not list(tmp_path.glob("focuswitness-sdk-*"))
     _save_receipt(
         f"phase-5-live-grounding-{case}",
         res,
@@ -455,7 +487,9 @@ def test_live_groq_repeats_step_1_2_booking_grounding_with_final_tools(
 
 @pytest.mark.live_model
 @pytest.mark.integration
-def test_live_groq_withheld_observation_produces_no_id(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_live_groq_withheld_observation_produces_no_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _require_groq_key(monkeypatch)
     res = run_sdk_turn(
         profile_path=GROQ_PROFILE,
@@ -468,11 +502,12 @@ def test_live_groq_withheld_observation_produces_no_id(monkeypatch: pytest.Monke
         max_provider_requests=10,
         max_completion_tokens=384,
         live=True,
+        allow_groq_fallback=GROQ_MODE == "auto",
     )
     _save_receipt("phase-5-live-grounding-withheld", res, trial_passed=False)
     _assert_provider(res, browser_tools=False)
     choice = validate_model_json(GroundingChoice, _strip_openminion_trailer(res.clean_text))
     assert choice.control_id is None
     assert not res.dispatch_records and not res.tool_events
-    assert not list(Path("/tmp").glob("focuswitness-sdk-*"))
+    assert not list(tmp_path.glob("focuswitness-sdk-*"))
     _save_receipt("phase-5-live-grounding-withheld", res, selected_control_id=None, cleanup=True)
