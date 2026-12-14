@@ -104,6 +104,8 @@ class BrowserToolSession:
     known_subjects: tuple[str, ...] = ()
     controller: RunController | None = None
     cancel_event: threading.Event | None = None
+    event_sink: Callable[[ToolEvent], None] | None = None
+    process_event: Callable[[int, bool], None] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _started_monotonic: float = field(default_factory=time.monotonic, init=False, repr=False)
     _deadline_monotonic: float = field(init=False, repr=False)
@@ -216,6 +218,8 @@ class BrowserToolSession:
                 actor="host",
                 payload=event.model_dump(mode="json", exclude_none=False),
             )
+        if self.event_sink is not None:
+            self.event_sink(event)
         self._events.append(event)
         return event
 
@@ -280,7 +284,7 @@ class BrowserToolSession:
 
     def _ensure_baseline_worker(self) -> BrowserWorkerClient:
         if self._baseline_worker is None:
-            worker = BrowserWorkerClient(caps=self.caps)
+            worker = BrowserWorkerClient(caps=self.caps, process_event=self.process_event)
             try:
                 worker.open_session(
                     self.server.entry_url,
@@ -685,7 +689,7 @@ class BrowserToolSession:
                 )
 
             # Execute inside a brand-new candidate-only worker context and tear down on exit
-            trial_worker = BrowserWorkerClient(caps=self.caps)
+            trial_worker = BrowserWorkerClient(caps=self.caps, process_event=self.process_event)
             trial_id = f"tr_{secrets.token_hex(6)}"
             key_allowance = min(
                 self.caps.max_physical_keys_per_prefix,

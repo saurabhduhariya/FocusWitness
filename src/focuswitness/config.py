@@ -48,6 +48,17 @@ from focuswitness.errors import (
 
 GROQ_PRIMARY_MODEL = "openai/gpt-oss-120b"
 GROQ_FALLBACK_MODEL = "qwen/qwen3.8-27b"
+GROQ_TERTIARY_MODEL = "openai/gpt-oss-20b"
+GROQ_MODEL_ORDER = (GROQ_PRIMARY_MODEL, GROQ_FALLBACK_MODEL, GROQ_TERTIARY_MODEL)
+
+
+def model_order_allowed(model_id: str, models: tuple[str, ...]) -> bool:
+    return models == (model_id,) or (
+        model_id == GROQ_PRIMARY_MODEL
+        and 1 < len(models) <= len(GROQ_MODEL_ORDER)
+        and models == GROQ_MODEL_ORDER[: len(models)]
+    )
+
 
 _HOST_CAP_CEILINGS: dict[str, int] = {
     "startup_timeout_ms": 5_000,

@@ -11,8 +11,8 @@ from time import monotonic, sleep
 
 import pytest
 from openminion import tool
-from test_grounding import CASES, REPORT
 
+from focuswitness.config import GROQ_MODEL_ORDER, GROQ_TERTIARY_MODEL
 from focuswitness.contracts import (
     Anchor,
     CanonicalModel,
@@ -40,12 +40,15 @@ from focuswitness.tools import BrowserToolSession
 from probes.grounding import ANSWER_FORMAT, FINALIZATION_TRAILER
 from scripts.check_groq_runtime import load_key
 
+from .test_grounding import CASES, REPORT
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GROQ_MODE = os.environ.get("FOCUSWITNESS_PHASE5_MODEL", "auto")
 GROQ_PROFILE_NAME, GROQ_MODEL = {
     "auto": ("groq.json", GROQ_PRIMARY_MODEL),
     "primary": ("groq.json", GROQ_PRIMARY_MODEL),
     "qwen": ("groq-qwen.json", GROQ_FALLBACK_MODEL),
+    "20b": ("groq-gpt-oss-20b.json", GROQ_TERTIARY_MODEL),
 }[GROQ_MODE]
 GROQ_PROFILE = REPO_ROOT / "examples" / GROQ_PROFILE_NAME
 SHARED_CSS = (REPO_ROOT / "fixtures/dev/candidate/styles.css").read_text(encoding="utf-8")
@@ -117,14 +120,11 @@ def _assert_provider(res: SdkTurnResult, *, browser_tools: bool = True) -> None:
     final_model = res.provider_meta.model_id
     assert res.wire_captures[-1].model == final_model
     models = tuple(dict.fromkeys(c.model for c in res.wire_captures))
-    if final_model == GROQ_MODEL:
-        assert models == (GROQ_MODEL,)
-    else:
-        assert GROQ_MODE == "auto" and final_model == GROQ_FALLBACK_MODEL
-        assert models == (GROQ_PRIMARY_MODEL, GROQ_FALLBACK_MODEL)
-        first_qwen = next(i for i, c in enumerate(res.wire_captures) if c.model == final_model)
-        assert res.wire_captures[first_qwen - 1].http_status == 429
-        assert all(c.model == final_model for c in res.wire_captures[first_qwen:])
+    expected_order = GROQ_MODEL_ORDER if GROQ_MODE == "auto" else (GROQ_MODEL,)
+    assert models == expected_order[: len(models)]
+    for previous, current in zip(res.wire_captures, res.wire_captures[1:]):
+        if previous.model != current.model:
+            assert previous.http_status == 429
     assert any(c.http_status == 200 and c.request_id_sha256 for c in res.wire_captures)
     allowed = (DESCRIBE_CONTROLS_NAME, TRY_PATH_NAME) if browser_tools else ()
     assert any(c.tool_names == allowed for c in res.wire_captures)
@@ -264,7 +264,7 @@ def test_live_groq_runs_describe_controls_and_try_path_on_candidate_fixture(
             max_provider_requests=14,
             max_completion_tokens=512,
             live=True,
-            allow_groq_fallback=GROQ_MODE == "auto",
+            authorized_models=GROQ_MODEL_ORDER if GROQ_MODE == "auto" else (GROQ_MODEL,),
         )
         _save_receipt("phase-5-live-browser", res, trial_passed=False)
 
@@ -433,7 +433,7 @@ def test_live_groq_repeats_step_1_2_booking_grounding_with_final_tools(
             max_provider_requests=10,
             max_completion_tokens=384,
             live=True,
-            allow_groq_fallback=GROQ_MODE == "auto",
+            authorized_models=GROQ_MODEL_ORDER if GROQ_MODE == "auto" else (GROQ_MODEL,),
         )
         _save_receipt(f"phase-5-live-grounding-{case}", res, trial_passed=False)
 
@@ -502,7 +502,7 @@ def test_live_groq_withheld_observation_produces_no_id(
         max_provider_requests=10,
         max_completion_tokens=384,
         live=True,
-        allow_groq_fallback=GROQ_MODE == "auto",
+        authorized_models=GROQ_MODEL_ORDER if GROQ_MODE == "auto" else (GROQ_MODEL,),
     )
     _save_receipt("phase-5-live-grounding-withheld", res, trial_passed=False)
     _assert_provider(res, browser_tools=False)

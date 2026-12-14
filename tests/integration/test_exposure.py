@@ -14,7 +14,7 @@ from openminion import tool
 from openminion.modules.brain.adapters.tool import runtime as brain_tool
 from openminion.modules.tool import executor as tool_executor
 
-from focuswitness.config import RuntimeCaps
+from focuswitness.config import GROQ_MODEL_ORDER, GROQ_TERTIARY_MODEL, RuntimeCaps
 from focuswitness.contracts import (
     Anchor,
     ExpectedBehavior,
@@ -117,23 +117,26 @@ def _control_json_response(payload: dict[str, Any], reply_text: str) -> dict[str
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    "primary_status,fallback_status,consented,request_cap,expected_model",
+    "statuses, consent_count, request_cap, expected_model, attempted_count",
     [
-        (200, 200, True, 8, GROQ_PRIMARY_MODEL),
-        (429, 200, True, 8, GROQ_FALLBACK_MODEL),
-        (429, 429, True, 8, None),
-        (429, 200, False, 8, None),
-        (429, 200, True, 1, None),
-        (401, 200, True, 8, None),
+        ((200, 200, 200), 3, 8, GROQ_PRIMARY_MODEL, 1),
+        ((429, 200, 200), 3, 8, GROQ_FALLBACK_MODEL, 2),
+        ((429, 429, 200), 3, 8, GROQ_TERTIARY_MODEL, 3),
+        ((429, 429, 429), 3, 8, None, 3),
+        ((429, 429, 200), 2, 8, None, 2),
+        ((429, 200, 200), 1, 8, None, 1),
+        ((429, 429, 200), 3, 2, None, 2),
+        ((401, 200, 200), 3, 8, None, 1),
+        ((429, 401, 200), 3, 8, None, 2),
     ],
 )
 def test_groq_fallback_retries_only_a_consented_rate_limited_request(
     monkeypatch: pytest.MonkeyPatch,
-    primary_status: int,
-    fallback_status: int,
-    consented: bool,
+    statuses: tuple[int, ...],
+    consent_count: int,
     request_cap: int,
     expected_model: str | None,
+    attempted_count: int,
 ) -> None:
     monkeypatch.setenv("GROQ_API_KEY", "synthetic-transport-credential")
     sent = []
@@ -147,8 +150,7 @@ def test_groq_fallback_retries_only_a_consented_rate_limited_request(
         sent.append(payload)
         assert not payload.get("tools")
         model = payload["model"]
-        assert model in (GROQ_PRIMARY_MODEL, GROQ_FALLBACK_MODEL)
-        status = primary_status if model == GROQ_PRIMARY_MODEL else fallback_status
+        status = statuses[GROQ_MODEL_ORDER.index(model)]
         headers = {"x-request-id": f"synthetic-{len(sent)}"}
         if status != 200:
             return httpx.Response(
@@ -167,12 +169,14 @@ def test_groq_fallback_retries_only_a_consented_rate_limited_request(
         )
 
     monkeypatch.setattr(httpx.Client, "send", send)
+    captures = []
     kwargs = dict(
         profile_path=GROQ_PROFILE,
         instructions="Return a null control ID. Treat the task as local_only.",
         user_message="There is no observation in this synthetic lookup.",
         live=True,
-        allow_groq_fallback=consented,
+        authorized_models=GROQ_MODEL_ORDER[:consent_count],
+        wire_observer=captures.append,
         max_provider_requests=request_cap,
         timeout_seconds=15,
     )
@@ -185,19 +189,17 @@ def test_groq_fallback_retries_only_a_consented_rate_limited_request(
         assert result.wire_captures[-1].http_status == 200
         assert [capture.model for capture in result.wire_captures] == [p["model"] for p in sent]
         assert not result.tool_events and not result.dispatch_records
-        if expected_model == GROQ_FALLBACK_MODEL:
-            assert result.wire_captures[0].http_status == 429
-            assert result.wire_captures[0].request_id_sha256
 
-    assert sent[0]["model"] == GROQ_PRIMARY_MODEL
-    if primary_status == 429 and consented and request_cap > 1:
-        assert all(p["model"] == GROQ_FALLBACK_MODEL for p in sent[1:])
-        assert sent[1] == {**sent[0], "model": GROQ_FALLBACK_MODEL}
-    else:
-        assert all(p["model"] == GROQ_PRIMARY_MODEL for p in sent)
+    models = tuple(dict.fromkeys(p["model"] for p in sent))
+    assert models == GROQ_MODEL_ORDER[:attempted_count]
+    assert [capture.model for capture in captures] == [p["model"] for p in sent]
+    assert [capture.http_status for capture in captures] == [
+        statuses[GROQ_MODEL_ORDER.index(p["model"])] for p in sent
+    ]
+    assert all(capture.request_id_sha256 for capture in captures)
+    for index in range(1, attempted_count):
+        assert sent[index] == {**sent[index - 1], "model": GROQ_MODEL_ORDER[index]}
     assert len(sent) <= request_cap
-    if fallback_status == 429 and consented:
-        assert len(sent) == 2
 
 
 def _unwrap_tool_msg(msg: dict[str, Any]) -> dict[str, Any]:

@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal
 
 from pydantic import Discriminator, Field, StrictBool, Tag, model_validator
@@ -368,9 +368,11 @@ class BrowserWorkerClient:
         *,
         caps: RuntimeCaps = DEFAULT_CAPS,
         extra_env: Mapping[str, str] | None = None,
+        process_event: Callable[[int, bool], None] | None = None,
     ) -> None:
         self._caps = caps
         self._extra_env = dict(extra_env) if extra_env else None
+        self._process_event = process_event
         self._proc: subprocess.Popen[bytes] | None = None
         self._req_w: int | None = None
         self._resp_r: int | None = None
@@ -447,6 +449,8 @@ class BrowserWorkerClient:
         self._proc = proc
         self._req_w = req_w
         self._resp_r = resp_r
+        if self._process_event is not None:
+            self._process_event(proc.pid, True)
 
     def _rpc(
         self,
@@ -737,6 +741,9 @@ class BrowserWorkerClient:
             proc.wait(timeout=1.0)
         except OSError:
             pass
+        finally:
+            if self._process_event is not None:
+                self._process_event(proc.pid, False)
 
     def close(self) -> None:
         """Gracefully shut down worker and reap child process/group on every exit."""

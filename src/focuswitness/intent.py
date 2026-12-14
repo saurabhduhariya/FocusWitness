@@ -8,14 +8,15 @@ import re
 import stat
 from collections.abc import Callable
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter, ValidationError
 
 from focuswitness.config import (
-    GROQ_FALLBACK_MODEL,
+    GROQ_MODEL_ORDER,
     GROQ_PRIMARY_MODEL,
     SdkProfileSummary,
+    model_order_allowed,
     validate_sdk_profile_file,
 )
 from focuswitness.contracts import (
@@ -27,6 +28,7 @@ from focuswitness.contracts import (
     ReportText,
     canonical_json_bytes,
     parse_strict_json,
+    sha256_canonical,
     validate_model_json,
 )
 from focuswitness.errors import (
@@ -36,13 +38,16 @@ from focuswitness.errors import (
     SdkBoundaryError,
     StateConflictError,
 )
-from focuswitness.evidence import RunController
+from focuswitness.evidence import RunController, write_exclusive_artifact
 from focuswitness.state import (
     BeginIntentEvent,
     CancelInvestigationEvent,
     ConfirmIntentEvent,
     utc_now_rfc3339,
 )
+
+if TYPE_CHECKING:
+    from focuswitness.sdk import WireRequestCapture
 
 _FIELDS = tuple(name for name in ExpectedBehavior.model_fields if name != "confirmed_at")
 _REQUIRED = ("subject", "trigger_name", "activation", "dismissal", "return_rule")
@@ -70,7 +75,7 @@ This task is local_only. Return only the JSON draft, with no Markdown or prose.
 
 def _models(profile: SdkProfileSummary, allow_fallback: bool) -> tuple[str, ...]:
     if allow_fallback and profile.provider_id == "groq" and profile.model_id == GROQ_PRIMARY_MODEL:
-        return (GROQ_PRIMARY_MODEL, GROQ_FALLBACK_MODEL)
+        return GROQ_MODEL_ORDER
     return (profile.model_id,)
 
 
@@ -98,10 +103,11 @@ def draft(
     profile: Path,
     *,
     authorized_models: tuple[str, ...],
+    wire_observer: Callable[[WireRequestCapture], None] | None = None,
 ) -> tuple[IntentDraft, str]:
     """Run one tool-free typed turn and return the validated draft and actual model ID."""
     summary = validate_sdk_profile_file(profile)
-    if authorized_models not in (_models(summary, True), _models(summary, False)):
+    if not model_order_allowed(summary.model_id, authorized_models):
         raise PolicyViolationError(
             "Hosted extraction requires explicit model consent", stage="intent"
         )
@@ -117,7 +123,8 @@ def draft(
         max_provider_requests=6,
         max_completion_tokens=512,
         live=True,
-        allow_groq_fallback=len(authorized_models) == 2,
+        authorized_models=authorized_models,
+        wire_observer=wire_observer,
     )
     if (
         result.timed_out
@@ -258,6 +265,7 @@ def confirm(
                     "provider": summary.provider_id,
                     "models": list(models),
                     "fields": list(disclosed),
+                    "case_hash": sha256_canonical(case),
                 },
             )
             if supplied_draft is None:
@@ -292,16 +300,7 @@ def confirm(
         issued_at=expected.confirmed_at,
     )
     try:
-        with NamedTemporaryFile(dir=run.run_dir) as temporary:
-            temporary.write(canonical_json_bytes(record))
-            temporary.flush()
-            os.fsync(temporary.fileno())
-            os.link(temporary.name, path)
-            dir_fd = os.open(run.run_dir, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
+        write_exclusive_artifact(path, canonical_json_bytes(record))
     except OSError as exc:
         raise IntegrityError("Unable to persist confirmed intent", stage="intent") from exc
 

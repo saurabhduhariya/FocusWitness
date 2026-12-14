@@ -12,6 +12,7 @@ import time
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any, Literal
 
 from pydantic import TypeAdapter, ValidationError, field_validator
@@ -292,6 +293,20 @@ def _create_exclusive_events_file(events_path: Path) -> None:
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def write_exclusive_artifact(path: Path, data: bytes) -> None:
+    """Publish complete private bytes in the run directory without replacing a file."""
+    with NamedTemporaryFile(dir=path.parent) as temporary:
+        temporary.write(data)
+        temporary.flush()
+        os.fsync(temporary.fileno())
+        os.link(temporary.name, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
 
 class RunController:

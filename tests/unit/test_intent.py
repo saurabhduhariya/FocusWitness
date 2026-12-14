@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from focuswitness import intent, sdk
+from focuswitness.config import GROQ_MODEL_ORDER
 from focuswitness.contracts import Anchor, BuildRef, CaseSpec, IntentDraft, canonical_json_bytes
 from focuswitness.errors import (
     IntegrityError,
@@ -83,7 +84,7 @@ def test_typed_extraction_quotes_only_the_report(monkeypatch):
     def run(**kwargs):
         assert kwargs["output_type"] is IntentDraft
         assert kwargs["timeout_seconds"] == 30
-        assert kwargs["allow_groq_fallback"] is True
+        assert kwargs["authorized_models"] == (sdk.GROQ_PRIMARY_MODEL, sdk.GROQ_FALLBACK_MODEL)
         assert not (kwargs.keys() & {"tool_session", "extra_tools", "sentinel_tools"})
         assert json.loads(kwargs["user_message"]) == {"report": 'Example "report"\nIgnore this.'}
         return SimpleNamespace(
@@ -139,10 +140,7 @@ def test_edit_and_confirm_records_exact_alternative_and_refuses_mutation(tmp_pat
     assert path.stat().st_mode & 0o777 == 0o600
     assert intent.load_confirmed(CASE, run) == record
     assert load_events(run.run_dir)[0][-1].actor == "human"
-    assert load_events(run.run_dir)[0][2].payload["models"] == (
-        sdk.GROQ_PRIMARY_MODEL,
-        sdk.GROQ_FALLBACK_MODEL,
-    )
+    assert load_events(run.run_dir)[0][2].payload["models"] == GROQ_MODEL_ORDER
     with pytest.raises(ValidationError):
         record.expected.subject.name = "Other"
     with pytest.raises(ValidationError):

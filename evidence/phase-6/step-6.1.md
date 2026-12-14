@@ -45,3 +45,7 @@ Add `FOCUSWITNESS_PHASE6_MODEL=qwen` for the explicitly pinned Qwen sample. The 
 **Step 6.1 is implemented and verified offline. NO-GO for Step 6.2.** The focused genuine extraction still needs to pass on an authorized Groq model, including the named wrong destination. No Phase 5 live tests were rerun. The operator's Phase 5 override applies to Step 6.1. Full Phase 6 verification also requires a completed grounded investigation in Step 6.2.
 
 About 13 minutes elapsed, including the focused retries. Files changed for this step include `intent.py`, the SDK and shared config, both intent tests, the tracker and test matrix, decision notes, and the synthetic receipt. Dependencies are unchanged. No commit was created.
+
+## December 14 recheck
+
+The focused live extraction passed on pinned Groq GPT-OSS 20B. The typed draft identified Delta's Edit button, Enter activation, Escape dismissal, invoker return and the observed wrong destination in Alpha. Hosted consent now covers the exact case and the ordered model IDs. Step 6.1 is verified. The Phase 6 exit still depends on the investigation gate. [Live extraction receipt](live-20b/intent.json) · [Phase 6 gate record](step-6.2.md)
