@@ -735,13 +735,21 @@ class BrowserWorkerClient:
     def close_session(self) -> None:
         """Close the active browser context and page inside the worker."""
         with self._lock:
-            if not self._session_active or not self.is_running():
-                self._session_active = False
+            if not self._session_active:
                 return
+            if not self.is_running():
+                self._force_reap()
+                raise BrowserBoundaryError(
+                    "Browser worker died before context close", code="page-crash"
+                )
             try:
                 resp = self._rpc(CloseSessionRequest(), timeout_s=5.0)
                 if isinstance(resp, WorkerErrorResponse):
                     raise BrowserBoundaryError(resp.failure)
+                if not isinstance(resp, SessionClosedResponse):
+                    raise BrowserBoundaryError(
+                        "Invalid context-close response", code="invalid-output"
+                    )
             finally:
                 self._session_active = False
 
@@ -1068,9 +1076,9 @@ class _WorkerSessionState:
     def observe(self, request: ObserveRequest) -> ObservedResponse:
         self.check_boundary("initial")
         if request.cursor is not None:
-            return ObservedResponse(
-                observation=self.observation_cache.page_by_cursor(request.cursor)
-            )
+            page = self.observation_cache.page_by_cursor(request.cursor)
+            self.observation_cache.snapshot_pages(page.snapshot_id)
+            return ObservedResponse(observation=page)
         if self.observation_count >= self.req.caps.max_tool_calls:
             raise BrowserBoundaryError(
                 "Observation budget exhausted", stage="initial", code="budget-exhausted"
@@ -1084,7 +1092,8 @@ class _WorkerSessionState:
         )
         try:
             self.check_boundary("initial")
-            return ObservedResponse(observation=cap.observation, pages=cap.pages)
+            pages = self.observation_cache.snapshot_pages(cap.snapshot_id)
+            return ObservedResponse(observation=cap.observation, pages=pages)
         finally:
             cap.dispose()
 
@@ -1198,22 +1207,25 @@ class _WorkerSessionState:
             dialog_count=int(dom["dialog_count"]),
         )
 
-    def close(self) -> None:
+    def close(self, *, strict: bool = False) -> None:
         page = self.page
         ctx = self.context
         self.page = None
         self.context = None
+        failed = False
         if page is not None:
             try:
                 if not page.is_closed():
                     page.close()
             except Exception:
-                pass
+                failed = True
         if ctx is not None:
             try:
                 ctx.close()
             except Exception:
-                pass
+                failed = True
+        if strict and failed:
+            raise BrowserBoundaryError("Unable to close browser context", code="application-error")
 
     def _handle_ws(self, ws: Any) -> None:
         self.add_fault("blocked-request", f"WS {ws.url}")
@@ -1417,10 +1429,15 @@ def _run_worker_loop(req_fd: int, resp_fd: int) -> int:
                 break
 
             if isinstance(req, CloseSessionRequest):
-                if session is not None:
-                    session.close()
+                try:
+                    if session is not None:
+                        session.close(strict=True)
+                except BrowserBoundaryError as exc:
+                    _write_pipe_line(resp_fd, WorkerErrorResponse(failure=exc.failure))
+                else:
+                    _write_pipe_line(resp_fd, SessionClosedResponse())
+                finally:
                     session = None
-                _write_pipe_line(resp_fd, SessionClosedResponse())
                 continue
 
             if isinstance(req, OpenSessionRequest):

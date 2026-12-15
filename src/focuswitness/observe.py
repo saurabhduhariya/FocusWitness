@@ -484,7 +484,20 @@ class SnapshotCache:
 
     def snapshot_pages(self, snapshot_id: str) -> tuple[BrowserObservation, ...]:
         snap = self._snapshots.get(snapshot_id)
-        return snap.pages if snap is not None else ()
+        if snap is None:
+            raise PolicyViolationError(
+                "Snapshot is no longer available", stage="explore", code="stale-ref"
+            )
+        if snap.truncated or any(
+            item.reason in ("oversize-name", "oversized-control-payload")
+            for item in snap.unsupported_controls
+        ):
+            raise BrowserBoundaryError(
+                "Observation omitted controls at a size limit",
+                stage=snap.stage,
+                code="budget-exhausted",
+            )
+        return snap.pages
 
 
 @dataclass(slots=True)

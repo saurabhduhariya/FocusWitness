@@ -1,4 +1,4 @@
-"""Opt-in, bounded Phase 10 authoring through the installed CLI and actual Groq."""
+"""Opt-in, bounded author outcomes through the installed CLI and actual Groq."""
 
 from __future__ import annotations
 
@@ -15,15 +15,10 @@ from focuswitness.evidence import verify_manifest
 from scripts.check_groq_runtime import load_key
 
 ROOT = Path(__file__).resolve().parents[2]
+pytestmark = [pytest.mark.live_model, pytest.mark.browser, pytest.mark.e2e]
 
 
-@pytest.mark.live_model
-@pytest.mark.browser
-@pytest.mark.e2e
-@pytest.mark.skipif(
-    os.environ.get("FOCUSWITNESS_PHASE10_LIVE") != "1", reason="explicit live opt-in"
-)
-def test_live_author_with_denied_publication(tmp_path):
+def _author(tmp_path, case):
     key = load_key(None) or (load_key(ROOT / ".env") if (ROOT / ".env").is_file() else "")
     if not key:
         pytest.fail("The authorized Groq credential is not configured")
@@ -34,7 +29,7 @@ def test_live_author_with_denied_publication(tmp_path):
         "--run-root",
         str(runs),
         "author",
-        "examples/booking.json",
+        str(case),
         "--profile",
         "examples/groq.json",
         "--max-provider-requests",
@@ -55,9 +50,6 @@ def test_live_author_with_denied_publication(tmp_path):
     (manifest,) = runs.glob("*/manifest.json")
     bundle = verify_manifest(manifest.parent)
     wire = [event.payload for event in bundle.events if event.event_type == "exploration.wire"]
-    tool_names = [
-        event.payload["name"] for event in bundle.events if event.event_type == "tool.entered"
-    ]
     checks = json.loads(bundle.files.get("checks/receipts.json", b'{"trials":[]}'))["trials"]
     data = {
         "schema_version": 1,
@@ -83,18 +75,59 @@ def test_live_author_with_denied_publication(tmp_path):
             }
             for item in wire
         ],
-        "tool_entries": tool_names,
+        "tool_entries": [
+            event.payload["name"] for event in bundle.events if event.event_type == "tool.entered"
+        ],
+        "tool_returns": [
+            event.payload["name"] for event in bundle.events if event.event_type == "tool.returned"
+        ],
         "destination_exists": destination.exists(),
         "test_hash": bundle.result.state.eligible_artifact_hash,
         "detached_exit_codes": [item["process_rc"] for item in checks],
     }
-    evidence = os.environ.get("FOCUSWITNESS_PHASE10_EVIDENCE_DIR")
-    if evidence:
-        Path(evidence, "step-10.1-live.json").write_bytes(canonical_json_bytes(data))
-    assert bundle.manifest.mode == "live" and 1 <= len(wire) <= 8
-    assert bundle.result.state.verdict == "WITNESSED", data
-    assert any(item["http_status"] == 200 for item in wire)
-    assert {"describe_controls", "try_path"} <= set(tool_names)
+    return process, data
+
+
+@pytest.mark.skipif(
+    os.environ.get("FOCUSWITNESS_PHASE10_LIVE") != "1"
+    and os.environ.get("FOCUSWITNESS_PHASE11_LIVE") != "1",
+    reason="explicit live witness opt-in",
+)
+def test_live_author_with_denied_publication(tmp_path):
+    process, data = _author(tmp_path, ROOT / "examples/booking.json")
+    phase11 = os.environ.get("FOCUSWITNESS_PHASE11_EVIDENCE_DIR")
+    phase10 = os.environ.get("FOCUSWITNESS_PHASE10_EVIDENCE_DIR")
+    if phase11:
+        Path(phase11, "step-11.2-live-witness.json").write_bytes(canonical_json_bytes(data))
+    elif phase10:
+        Path(phase10, "step-10.1-live.json").write_bytes(canonical_json_bytes(data))
+    assert data["mode"] == "live" and 1 <= len(data["wire"]) <= 8
+    assert data["verdict"] == "WITNESSED", data
+    assert any(item["http_status"] == 200 for item in data["wire"])
+    assert {"describe_controls", "try_path"} <= set(data["tool_returns"])
     assert data["detached_exit_codes"] == [1, 1, 1, 0, 0, 0]
     assert process.returncode == 6 and "SKIPPED (user-denied)" in process.stdout
-    assert not destination.exists()
+    assert not data["destination_exists"]
+
+
+@pytest.mark.skipif(
+    os.environ.get("FOCUSWITNESS_PHASE11_LIVE") != "1", reason="explicit live abstention opt-in"
+)
+def test_live_author_abstains_on_ambiguous_opener(tmp_path):
+    case = json.loads((ROOT / "examples/booking.json").read_bytes())
+    case.pop("reference")
+    case["case_id"] = "phase11-ambiguous"
+    case["candidate"]["root"] = "fixtures/controls/duplicate-row"
+    path = tmp_path / "case.json"
+    path.write_bytes(canonical_json_bytes(case))
+    process, data = _author(tmp_path, path)
+    evidence = os.environ.get("FOCUSWITNESS_PHASE11_EVIDENCE_DIR")
+    if evidence:
+        Path(evidence, "step-11.2-live-abstention.json").write_bytes(canonical_json_bytes(data))
+    assert data["mode"] == "live" and 1 <= len(data["wire"]) <= 8
+    assert any(item["http_status"] == 200 for item in data["wire"])
+    assert process.returncode == 3 and data["verdict"] == "NEEDS_CLARIFICATION", data
+    assert data["reason"] == "ambiguous-subject"
+    assert "describe_controls" in data["tool_returns"] and "try_path" not in data["tool_entries"]
+    assert data["test_hash"] is None and data["detached_exit_codes"] == []
+    assert not data["destination_exists"]

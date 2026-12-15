@@ -280,6 +280,7 @@ def run_build(
                 run_id=run_id,
                 cancel_event=cancel_event,
             )
+            worker.close_session()
         trace = response.trace
         if (
             trace.run_id != run_id

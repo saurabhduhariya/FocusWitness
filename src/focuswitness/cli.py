@@ -819,11 +819,11 @@ def _verify(session: _Session, original) -> CommandResult:
         sha256_canonical,
         validate_model_json,
     )
-    from focuswitness.evidence import create_linked_retry, write_exclusive_artifact
+    from focuswitness.evidence import create_linked_retry, finalize, write_exclusive_artifact
     from focuswitness.export import render
     from focuswitness.fixtures import snapshot
     from focuswitness.replay import ValidatedReplay
-    from focuswitness.state import ValidatePlanEvent
+    from focuswitness.state import TERMINAL_INVESTIGATION_STATES, ValidatePlanEvent
     from focuswitness.testcheck import verify_run
 
     args = session.args
@@ -920,7 +920,21 @@ def _verify(session: _Session, original) -> CommandResult:
         ),
     )
     session.see(f"Replay mode · Run {run.run_id}")
-    verify_run(run, case, replay, candidate, reference)
+    try:
+        verify_run(run, case, replay, candidate, reference)
+    except KeyboardInterrupt as exc:
+        if run.state.investigation_state in TERMINAL_INVESTIGATION_STATES:
+            raise
+        error, _ = run.record_error(exc)
+        finalize(
+            run,
+            case=case,
+            candidate_manifest=candidate.manifest,
+            reference_manifest=reference.manifest if reference is not None else None,
+        )
+        outcome = _run_result(run.run_dir)
+        outcome.code = error.cli_exit_code
+        return outcome
     outcome = _run_result(run.run_dir)
     outcome.details["comparison"] = (
         "shuffled" if shuffled else "changed" if any(overrides.values()) else "recorded"

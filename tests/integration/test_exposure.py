@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -192,6 +193,10 @@ def test_groq_fallback_retries_only_a_consented_rate_limited_request(
 
     models = tuple(dict.fromkeys(p["model"] for p in sent))
     assert models == GROQ_MODEL_ORDER[:attempted_count]
+    if expected_model is None:
+        assert len(sent) == attempted_count
+    else:
+        assert all(payload["model"] == expected_model for payload in sent[attempted_count:])
     assert [capture.model for capture in captures] == [p["model"] for p in sent]
     assert [capture.http_status for capture in captures] == [
         statuses[GROQ_MODEL_ORDER.index(p["model"])] for p in sent
@@ -242,8 +247,9 @@ def _active_worker_pids() -> list[str]:
 @pytest.mark.sdk_offline
 @pytest.mark.browser
 def test_runtime_inventory_isolated_env_and_offline_step12_booking_grounding(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     # Format bookings template cleanly without modifying fixture bytes on disk
     raw_tpl = (REPO_ROOT / "fixtures/dev/probe/bookings.html").read_text(encoding="utf-8")
     html = (
@@ -368,7 +374,7 @@ def test_runtime_inventory_isolated_env_and_offline_step12_booking_grounding(
             kind="row_header", name="Delta"
         )
     assert not session.active_baseline_worker
-    assert not list(Path("/tmp").glob("focuswitness-sdk-*"))
+    assert not list(tmp_path.glob("focuswitness-sdk-*"))
 
 
 @pytest.mark.integration
@@ -944,7 +950,10 @@ def test_omitted_callback_auto_allows_read_only_with_body_checks_and_blocks_writ
 @pytest.mark.integration
 @pytest.mark.sdk_offline
 @pytest.mark.browser
-def test_final_prose_cannot_forge_receipts_and_workers_cleanup_on_errors(tmp_path: Path) -> None:
+def test_final_prose_cannot_forge_receipts_and_workers_cleanup_on_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     html = (
         '<!doctype html><html lang="en"><head><title>Prose</title>'
         '<link rel="stylesheet" href="styles.css"></head><body>'
@@ -1042,4 +1051,4 @@ def test_final_prose_cannot_forge_receipts_and_workers_cleanup_on_errors(tmp_pat
             )
     assert not err_session.active_baseline_worker
     assert not _active_worker_pids()
-    assert not list(Path("/tmp").glob("focuswitness-sdk-*"))
+    assert not list(tmp_path.glob("focuswitness-sdk-*"))
