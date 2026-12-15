@@ -33,6 +33,7 @@ from focuswitness.contracts import (
     ExpectedBehavior,
     KeyboardAction,
     Proposal,
+    ProviderMeta,
     SemanticTarget,
     Slug,
     Token,
@@ -447,10 +448,11 @@ def _run_attempt(
         record_denials_in_session=True,
     )
     sent = sdk_result.wire_captures
+    provider = sdk_result.provider_meta
     send(
         "sdk",
         {
-            "mode": "live" if sdk_result.provider_meta.live else "mock",
+            "mode": "live" if provider.live else "mock",
             "models": list(dict.fromkeys(request.model for request in sent)),
             "requests": len(sent),
             "http_ok": sum(request.http_status == 200 for request in sent),
@@ -458,6 +460,9 @@ def _run_attempt(
                 request.request_id_sha256 for request in sent if request.request_id_sha256
             ],
             "session_id": session.session_id,
+            "provider_meta": provider.model_dump(mode="json")
+            if isinstance(provider, ProviderMeta)
+            else None,
             "dispatches": [
                 {"name": item.tool_name, "allowed": item.allowed, "layer": item.layer}
                 for item in sdk_result.dispatch_records

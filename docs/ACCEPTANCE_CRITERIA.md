@@ -7,4 +7,4 @@ The [master criteria](planning/IMPLEMENTATION_PLAN.md#6-master-acceptance-criter
 - A candidate-only mismatch yields a provisional test only after independently verified repeated focus failures. It cannot receive a paired witness.
 - A denied export produces no destination artifact. Its outcome does not change the investigation verdict.
 
-The [contract decision table](planning/planning/CONTRACTS.md#exhaustive-classification-order) governs these cases. Step 8.2 verified the paired witness and candidate-only provisional outcome on the reviewed synthetic fixtures. Durable bundle inspection and destination approval have separate Phase 9 gates. [Step 8.2 evidence](../evidence/phase-8/step-8.2.md)
+The [contract decision table](planning/planning/CONTRACTS.md#exhaustive-classification-order) governs these cases. Step 8.2 verified the paired witness and candidate-only provisional outcome on the reviewed synthetic fixtures. Phase 9 verified bundle integrity, separate approval and exact-byte publication in temporary projects. [Step 8.2 evidence](../evidence/phase-8/step-8.2.md), [Phase 9 evidence](../evidence/phase-9/step-9.2.md)

@@ -6,26 +6,47 @@ import errno
 import fcntl
 import math
 import os
+import platform
 import re
+import stat
 import threading
 import time
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
+from importlib import metadata
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from types import MappingProxyType
 from typing import Any, Literal
 
 from pydantic import TypeAdapter, ValidationError, field_validator
 
+from focuswitness._storage import open_directory, read_regular, write_private
 from focuswitness.config import assert_no_secrets
 from focuswitness.contracts import (
+    ActionPlan,
+    BrowserObservation,
+    BuildManifest,
     CanonicalModel,
+    CaseSpec,
+    ConfirmedIntent,
+    EvidenceFileEntry,
+    EvidenceManifest,
+    ExecutionTrace,
     IdentifierName,
     NonNegInt,
+    ProviderMeta,
     RunMode,
+    Sha256Hex,
+    Token,
+    ToolVersions,
     UtcTimestamp,
     Uuid4Str,
+    VerificationResult,
     canonical_json_bytes,
+    sha256_bytes,
+    sha256_canonical,
     validate_model_json,
 )
 from focuswitness.errors import (
@@ -40,6 +61,7 @@ from focuswitness.errors import (
     sanitize_summary,
 )
 from focuswitness.state import (
+    EXPORT_ELIGIBLE_VERDICTS,
     TERMINAL_INVESTIGATION_STATES,
     ErrorDisposition,
     EventActor,
@@ -62,6 +84,7 @@ EVENTS_FILENAME: str = "events.jsonl"
 MAX_EVENT_PAYLOAD_BYTES: int = 16_384
 MAX_EVENT_LINE_BYTES: int = 32_768
 MAX_EVENTS_PER_RUN: int = 4_096
+MAX_BUNDLE_BYTES: int = 10 * 1024 * 1024
 
 _UUID4_STR_ADAPTER = TypeAdapter(Uuid4Str)
 _STATE_EVENT_ADAPTER = TypeAdapter(StateEvent)
@@ -351,6 +374,12 @@ class RunController:
         return candidate
 
     def _write_line_durable(self, line_bytes: bytes) -> None:
+        if os.path.lexists(self.run_dir / "manifest.json"):
+            raise StateConflictError("Finalized run is immutable", stage="evidence")
+        if self._expected_file_size + len(line_bytes) > MAX_BUNDLE_BYTES:
+            raise PolicyViolationError(
+                "Run event bytes exceed evidence limit", stage="evidence", code="budget-exhausted"
+            )
         if len(line_bytes) > MAX_EVENT_LINE_BYTES:
             raise PolicyViolationError(
                 f"Serialized event exceeds {MAX_EVENT_LINE_BYTES} bytes",
@@ -442,7 +471,7 @@ class RunController:
         payload: Mapping[str, Any] | None = None,
     ) -> EvidenceEvent:
         """Append a non-state typed event via the single serialized host writer."""
-        if event_type in {"run.created", "state.transition"}:
+        if event_type in {"run.created", "state.transition", _SEAL}:
             raise StateConflictError(
                 "State events must go through the run controller",
                 stage="evidence",
@@ -641,7 +670,7 @@ def _read_events_fd(fd: int) -> bytes:
     data = bytearray()
     while chunk := os.read(fd, 65_536):
         data.extend(chunk)
-        if len(data) > MAX_EVENTS_PER_RUN * MAX_EVENT_LINE_BYTES:
+        if len(data) > MAX_BUNDLE_BYTES:
             raise PolicyViolationError(
                 "Event log exceeds maximum bounded size",
                 stage="evidence",
@@ -692,6 +721,15 @@ def _load_event_snapshot(
 
     events_path = run_dir / EVENTS_FILENAME
     raw_bytes = _read_events_bytes_nofollow(events_path)
+    events, discarded, end = _parse_events(raw_bytes, expected_run_id, allow_partial_tail)
+    return events, discarded, end, raw_bytes
+
+
+def _parse_events(
+    raw_bytes: bytes,
+    expected_run_id: str,
+    allow_partial_tail: bool = False,
+) -> tuple[list[EvidenceEvent], bool, int]:
     if not raw_bytes:
         raise IntegrityError(
             "Event log is empty",
@@ -769,15 +807,10 @@ def _load_event_snapshot(
             stage="evidence",
             code="integrity-error",
         )
-    return events, discarded_partial_tail, valid_bytes_end, raw_bytes
+    return events, discarded_partial_tail, valid_bytes_end
 
 
-def restore_run(run_dir: Path, *, recover_partial_tail: bool = True) -> RunController:
-    """Restore RunController to the last durable event, validating all transitions."""
-    events, discarded_tail, valid_bytes_end, snapshot = _load_event_snapshot(
-        run_dir,
-        allow_partial_tail=recover_partial_tail,
-    )
+def _replay_events(events: list[EvidenceEvent]) -> RunState:
     first = events[0]
     if first.event_type != "run.created":
         raise IntegrityError(
@@ -870,7 +903,16 @@ def restore_run(run_dir: Path, *, recover_partial_tail: bool = True) -> RunContr
                 code="integrity-error",
             )
         state = next_state
+    return state
 
+
+def restore_run(run_dir: Path, *, recover_partial_tail: bool = True) -> RunController:
+    """Restore RunController to the last durable event, validating all transitions."""
+    events, discarded_tail, valid_bytes_end, snapshot = _load_event_snapshot(
+        run_dir,
+        allow_partial_tail=recover_partial_tail and not os.path.lexists(run_dir / _MANIFEST),
+    )
+    state = _replay_events(events)
     events_path = run_dir / EVENTS_FILENAME
     if discarded_tail:
         fd = _open_nofollow_rw(events_path)
@@ -904,3 +946,430 @@ def restore_run(run_dir: Path, *, recover_partial_tail: bool = True) -> RunContr
         base_monotonic_ms=last_event.monotonic_ms,
         expected_file_size=valid_bytes_end,
     )
+
+
+_MANIFEST = "manifest.json"
+_RESULT = "result.json"
+_SEAL = "evidence.sealing"
+_GENERATED = "generated/test_focus.py"
+_LAYOUT = frozenset(
+    {
+        EVENTS_FILENAME,
+        _RESULT,
+        "case.json",
+        "intent.json",
+        "plan.json",
+        "verification.json",
+        "observations.jsonl",
+        "builds/candidate.json",
+        "builds/reference.json",
+        "traces/candidate.json",
+        "traces/reference.json",
+        _GENERATED,
+        "checks/receipts.json",
+    }
+)
+_GROUPS = frozenset(path.split("/")[0] for path in _LAYOUT if "/" in path)
+_MAX_JSON = 65_536
+
+
+class EvidenceMetrics(CanonicalModel):
+    """Observed runtime measurements. Missing telemetry stays null."""
+
+    elapsed_ms: NonNegInt
+    event_count: NonNegInt
+    provider_requests: NonNegInt | None = None
+    prompt_tokens: NonNegInt | None = None
+    completion_tokens: NonNegInt | None = None
+    tool_entries: NonNegInt | None = None
+    model_hash: Sha256Hex | None = None
+    session_id: Token | None = None
+    candidate_context: Token | None = None
+    reference_context: Token | None = None
+
+
+class RunResult(CanonicalModel):
+    schema_version: StrictSchemaVersion = MANIFEST_VERSION
+    state: RunState
+    metrics: EvidenceMetrics
+    absent: dict[str, str]
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedBundle:
+    """A snapshot of the exact bounded bytes checked by the integrity reader."""
+
+    manifest: EvidenceManifest
+    result: RunResult
+    files: Mapping[str, bytes]
+
+
+def _versions() -> ToolVersions:
+    versions = {}
+    for name in ("focuswitness", "pydantic", "playwright", "openminion", "pytest"):
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            if name in ("focuswitness", "pydantic"):
+                raise
+    return ToolVersions(python=platform.python_version(), **versions)
+
+
+def _read_model(model, raw: bytes):
+    value = validate_model_json(model, raw, max_bytes=MAX_BUNDLE_BYTES)
+    if canonical_json_bytes(value) != raw:
+        raise ValueError("Noncanonical evidence record")
+    return value
+
+
+def _capture(directory: int, *, private: bool, limit: int) -> dict[str, bytes]:
+    contents: dict[str, bytes] = {}
+
+    def capture(parent: int, name: str, relative: str) -> None:
+        nonlocal limit
+        if relative not in _LAYOUT:
+            raise ValueError("Unrecognized evidence file")
+        data = read_regular(parent, name, limit, private=private)
+        assert_no_secrets(data.decode("utf-8"), context="run evidence")
+        limit -= len(data)
+        contents[relative] = data
+
+    if private and stat.S_IMODE(os.fstat(directory).st_mode) != RUN_DIR_MODE:
+        raise ValueError("Run directory is not private")
+    for name in os.listdir(directory):
+        if name == _MANIFEST:
+            continue
+        if name in _GROUPS:
+            with open_directory(Path(name), relative_to=directory) as child:
+                if private and stat.S_IMODE(os.fstat(child).st_mode) != RUN_DIR_MODE:
+                    raise ValueError("Evidence subdirectory is not private")
+                for entry in os.listdir(child):
+                    capture(child, entry, f"{name}/{entry}")
+        else:
+            capture(directory, name, name)
+    return contents
+
+
+def _file_entries(contents: Mapping[str, bytes]) -> tuple[EvidenceFileEntry, ...]:
+    return tuple(
+        EvidenceFileEntry(path=path, size=len(data), sha256=sha256_bytes(data))
+        for path, data in sorted(contents.items())
+    )
+
+
+def _observations(events: list[EvidenceEvent]) -> bytes:
+    observations = (
+        _read_model(BrowserObservation, canonical_json_bytes(event.payload))
+        for event in events
+        if event.event_type == "exploration.observation"
+    )
+    return b"".join(canonical_json_bytes(item) + b"\n" for item in observations)
+
+
+def _telemetry(
+    events: list[EvidenceEvent], traces: dict[str, ExecutionTrace]
+) -> tuple[ProviderMeta | None, EvidenceMetrics]:
+    sdk = next(
+        (event.payload for event in reversed(events) if event.event_type == "exploration.sdk"),
+        {},
+    )
+    provider = (
+        _read_model(ProviderMeta, canonical_json_bytes(sdk["provider_meta"]))
+        if sdk.get("provider_meta") is not None
+        else None
+    )
+    wires = [event.payload for event in events if event.event_type == "exploration.wire"]
+
+    def total(key: str) -> int | None:
+        values = [wire.get(key) for wire in wires]
+        if values and all(type(value) is int and value >= 0 for value in values):
+            return sum(values)
+        return None
+
+    tool_entries = sum(event.event_type == "tool.entered" for event in events)
+    return provider, EvidenceMetrics(
+        elapsed_ms=events[-1].monotonic_ms - events[0].monotonic_ms,
+        event_count=len(events),
+        provider_requests=len(wires) if wires else sdk.get("requests"),
+        prompt_tokens=total("prompt_tokens"),
+        completion_tokens=total("completion_tokens"),
+        tool_entries=tool_entries if sdk or tool_entries else None,
+        model_hash=sha256_canonical([provider.provider_id, provider.model_id, provider.revision])
+        if provider
+        else None,
+        session_id=sdk.get("session_id"),
+        candidate_context=traces["candidate"].context_id if "candidate" in traces else None,
+        reference_context=traces["reference"].context_id if "reference" in traces else None,
+    )
+
+
+def _check_payloads(
+    state: RunState,
+    files: Mapping[str, bytes],
+    events: list[EvidenceEvent],
+) -> tuple[ProviderMeta | None, RunResult]:
+    def optional(model, name):
+        return _read_model(model, files[name]) if name in files else None
+
+    case = optional(CaseSpec, "case.json")
+    intent = optional(ConfirmedIntent, "intent.json")
+    plan = optional(ActionPlan, "plan.json")
+    verification = optional(VerificationResult, "verification.json")
+    if case is not None and (
+        case.case_id != state.case_id
+        or (case.reference is not None and not state.reference_requested)
+    ):
+        raise ValueError("Case disagrees with the run")
+    if state.intent_hash is not None and (
+        intent is None
+        or case is None
+        or intent.case_id != state.case_id
+        or intent.intent_hash != state.intent_hash
+        or (state.consent_digest is not None and intent.consent_digest != state.consent_digest)
+        or set(intent.approved_build_ids)
+        != {build.id for build in (case.candidate, case.reference) if build is not None}
+    ):
+        raise ValueError("Intent disagrees with the run")
+    if state.plan_hash is not None:
+        if (
+            plan is None
+            or sha256_canonical(plan) != state.plan_hash
+            or plan.intent_hash != state.intent_hash
+        ):
+            raise ValueError("Plan disagrees with the run")
+        from focuswitness.contracts import validate_action_plan
+
+        validate_action_plan(plan, intent)
+    if verification is not None and (
+        verification.run_id != state.run_id
+        or verification.intent_hash != state.intent_hash
+        or verification.plan_hash != state.plan_hash
+        or verification.verdict != state.verdict
+        or verification.reference_requested != state.reference_requested
+        or (intent is not None and verification.expected_behavior != intent.expected)
+    ):
+        raise ValueError("Verification disagrees with the run")
+
+    traces = {}
+    for role in ("candidate", "reference"):
+        build = getattr(case, role, None)
+        manifest = optional(BuildManifest, f"builds/{role}.json")
+        if manifest is not None and (
+            build is None
+            or manifest.tree_hash != build.tree_hash
+            or manifest.entry != build.entry
+            or len(manifest.assets) != build.asset_count
+        ):
+            raise ValueError("Build manifest disagrees with the case")
+        trace = optional(ExecutionTrace, f"traces/{role}.json")
+        replay = getattr(verification, role, None)
+        if trace is not None:
+            if (
+                trace.run_id != state.run_id
+                or build is None
+                or trace.build_hash != build.tree_hash
+                or (replay is not None and trace.context_id != replay.trace_id)
+            ):
+                raise ValueError("Trace disagrees with the run")
+            traces[role] = trace
+        if replay is not None and (
+            build is None
+            or replay.build_hash != build.tree_hash
+            or (replay.trace_id is not None and trace is None)
+        ):
+            raise ValueError("Replay is missing its bound trace or build")
+
+    if files.get("observations.jsonl", b"") != _observations(events):
+        raise ValueError("Observation file disagrees with the recorded observations")
+    if state.verdict in EXPORT_ELIGIBLE_VERDICTS:
+        _check_eligible(state, files, verification, events)
+
+    provider, metrics = _telemetry(events, traces)
+    absent = {
+        path: (
+            "reference-absent"
+            if "/reference.json" in path and not state.reference_requested
+            else state.last_reason or "stage-not-recorded"
+        )
+        for path in sorted(_LAYOUT.difference(files, {_RESULT}))
+    }
+    return provider, RunResult(state=state, metrics=metrics, absent=absent)
+
+
+def _check_eligible(
+    state: RunState,
+    files: Mapping[str, bytes],
+    verification: VerificationResult | None,
+    events: list[EvidenceEvent],
+) -> None:
+    from focuswitness.contracts import parse_strict_json
+    from focuswitness.testcheck import DetachedReceipt
+
+    source = files.get(_GENERATED)
+    event = next(event for event in reversed(events) if event.event_type == "state.transition")
+    if (
+        verification is None
+        or source is None
+        or "builds/candidate.json" not in files
+        or (state.reference_requested and "builds/reference.json" not in files)
+        or "checks/receipts.json" not in files
+        or sha256_bytes(source) != state.eligible_artifact_hash
+        or canonical_json_bytes(event.payload["event"].get("verification"))
+        != canonical_json_bytes(verification)
+    ):
+        raise ValueError("Eligible artifact is missing its bound verification")
+    receipt = parse_strict_json(files["checks/receipts.json"])
+    trials = tuple(
+        _read_model(DetachedReceipt, canonical_json_bytes(item)).check for item in receipt["trials"]
+    )
+    if (
+        type(receipt["schema_version"]) is not int
+        or receipt["schema_version"] != MANIFEST_VERSION
+        or receipt["run_id"] != state.run_id
+        or receipt["artifact_hash"] != state.eligible_artifact_hash
+        or receipt["blocker"] is not None
+        or trials != verification.checks
+        or any(trial.file_hash != state.eligible_artifact_hash for trial in trials)
+    ):
+        raise ValueError("Subprocess receipts disagree with the verified bytes")
+
+
+def finalize(
+    run: RunController,
+    *,
+    case: CaseSpec | None = None,
+    candidate_manifest: BuildManifest | None = None,
+    reference_manifest: BuildManifest | None = None,
+) -> EvidenceManifest:
+    """Seal a terminal investigation. A crash before the manifest leaves an incomplete bundle."""
+    try:
+        with run._lock, open_directory(run.run_dir) as directory:
+            state = run.state
+            if (
+                state.investigation_state not in TERMINAL_INVESTIGATION_STATES
+                or state.export_state != "UNAVAILABLE"
+            ):
+                raise StateConflictError(
+                    "Expected a terminal investigation before export", stage="evidence"
+                )
+            if os.path.lexists(run.run_dir / _MANIFEST):
+                raise StateConflictError("Run already sealed", stage="evidence")
+
+            files = _capture(directory, private=True, limit=MAX_BUNDLE_BYTES)
+            events, _, _ = _parse_events(files[EVENTS_FILENAME], run.run_id)
+            if _replay_events(events) != state or any(
+                event.event_type == _SEAL for event in events
+            ):
+                raise IntegrityError("Run has an incomplete or divergent seal", stage="evidence")
+            if _RESULT in files:
+                raise IntegrityError("Run already has a result without its seal", stage="evidence")
+
+            # Seal metadata is derived from the same snapshot the reader will validate.
+            items = {
+                "case.json": case,
+                "builds/candidate.json": candidate_manifest,
+                "builds/reference.json": reference_manifest,
+            }
+            for path, value in items.items():
+                if value is None:
+                    continue
+                assert_no_secrets(value.model_dump(mode="json"), context="run evidence")
+                data = canonical_json_bytes(value)
+                if path in files:
+                    if files[path] != data:
+                        raise ValueError("Existing record disagrees with supplied evidence")
+                    continue
+                parent, name = Path(path).parent, Path(path).name
+                if parent != Path("."):
+                    try:
+                        os.mkdir(parent, RUN_DIR_MODE, dir_fd=directory)
+                    except FileExistsError:
+                        pass
+                with open_directory(parent, relative_to=directory) as target:
+                    write_private(target, name, data)
+            observations = _observations(events)
+            if observations:
+                write_private(directory, "observations.jsonl", observations)
+
+            run._append_event_locked(event_type=_SEAL, actor="host", payload={})
+            files = _capture(directory, private=True, limit=MAX_BUNDLE_BYTES)
+            events, _, _ = _parse_events(files[EVENTS_FILENAME], run.run_id)
+            if events[-1].event_type != _SEAL or _replay_events(events) != state:
+                raise ValueError("Run changed during finalization")
+            provider, result = _check_payloads(state, files, events)
+            files[_RESULT] = canonical_json_bytes(result)
+            manifest = EvidenceManifest(
+                run_id=run.run_id,
+                case_id=state.case_id,
+                mode=state.mode,
+                parent=state.parent_run,
+                started=events[0].utc,
+                finished=events[-1].utc,
+                versions=_versions(),
+                provider=provider,
+                files=_file_entries(files),
+                result_path=_RESULT,
+            )
+            manifest_bytes = canonical_json_bytes(manifest)
+            if sum(len(data) for data in files.values()) + len(manifest_bytes) > MAX_BUNDLE_BYTES:
+                raise PolicyViolationError(
+                    "Run exceeds the 10 MiB seal limit", stage="evidence", code="budget-exhausted"
+                )
+            write_private(directory, _RESULT, files[_RESULT])
+            write_private(directory, _MANIFEST, manifest_bytes)
+            return manifest
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise IntegrityError("Failed to seal run evidence", stage="evidence") from exc
+
+
+def verify_manifest(run_dir: Path) -> VerifiedBundle:
+    """Validate an intact bundle without rewriting it, importing it or executing its bytes."""
+    try:
+        with open_directory(run_dir) as directory:
+            raw = read_regular(directory, _MANIFEST, _MAX_JSON)
+            manifest = _read_model(EvidenceManifest, raw)
+            if manifest.run_id != run_dir.name or manifest.result_path != _RESULT:
+                raise ValueError("Run identity or result path disagrees with manifest")
+            files = _capture(directory, private=False, limit=MAX_BUNDLE_BYTES - len(raw))
+            if _file_entries(files) != manifest.files:
+                raise ValueError("Evidence inventory or digest disagrees with manifest")
+            events, _, _ = _parse_events(files[EVENTS_FILENAME], manifest.run_id)
+            state = _replay_events(events)
+            if (
+                state.investigation_state not in TERMINAL_INVESTIGATION_STATES
+                or state.export_state != "UNAVAILABLE"
+                or state.case_id != manifest.case_id
+                or state.mode != manifest.mode
+                or state.parent_run != manifest.parent
+                or events[0].utc != manifest.started
+                or events[-1].utc != manifest.finished
+                or events[-1].event_type != _SEAL
+                or events[-1].actor != "host"
+                or sum(event.event_type == _SEAL for event in events) != 1
+            ):
+                raise ValueError("Missing or inconsistent terminal seal")
+            provider, expected = _check_payloads(state, files, events)
+            result = _read_model(RunResult, files[_RESULT])
+            if result != expected or provider != manifest.provider:
+                raise ValueError("Result or provider disagrees with sealed records")
+            return VerifiedBundle(manifest, result, MappingProxyType(files))
+    except FileNotFoundError as exc:
+        raise IntegrityError("Run evidence is incomplete", stage="evidence") from exc
+    except (OSError, ValueError, KeyError, TypeError, FocusWitnessError) as exc:
+        raise IntegrityError("Run evidence is corrupt or incomplete", stage="evidence") from exc
+
+
+def public_summary(bundle: VerifiedBundle) -> dict[str, Any]:
+    """Project only fixed outcome labels and numeric statistics for sharing."""
+    metrics = bundle.result.metrics
+    return {
+        "schema_version": MANIFEST_VERSION,
+        "mode": bundle.manifest.mode,
+        "status": bundle.result.state.investigation_state,
+        "elapsed_ms": metrics.elapsed_ms,
+        "event_count": metrics.event_count,
+        "provider_requests": metrics.provider_requests,
+        "prompt_tokens": metrics.prompt_tokens,
+        "completion_tokens": metrics.completion_tokens,
+        "tool_entries": metrics.tool_entries,
+    }

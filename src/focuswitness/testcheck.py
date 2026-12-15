@@ -45,6 +45,7 @@ from focuswitness.errors import (
     StateConflictError,
 )
 from focuswitness.evidence import RunController, write_exclusive_artifact
+from focuswitness.evidence import finalize as seal_run
 from focuswitness.export import render
 from focuswitness.fixtures import BuildSnapshot
 from focuswitness.intent import load_confirmed
@@ -716,4 +717,10 @@ def verify_run(
     else:
         event = CompleteInconclusiveEvent(reason=verification.reason)
     run.apply_transition(revision, event)
+    seal_run(
+        run,
+        case=case,
+        candidate_manifest=candidate.manifest if candidate is not None else None,
+        reference_manifest=reference.manifest if reference is not None else None,
+    )
     return result
