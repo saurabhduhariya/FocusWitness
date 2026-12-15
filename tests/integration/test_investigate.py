@@ -170,8 +170,8 @@ def session(intake):
 
 
 def test_compact_gemini_proposal_expands_only_matching_opening_receipt(session):
-    compact = module.GeminiProposal.model_validate(
-        PROPOSAL.model_dump(exclude={"before", "activate"})
+    compact = module.GeminiPlan.model_validate(
+        PROPOSAL.model_dump(exclude={"before", "activate"}, exclude_none=True)
     )
     assert module._expand_gemini_proposal(compact, session) == PROPOSAL
     wrong_target = compact.model_copy(update={"trigger_ref": "c_other"})

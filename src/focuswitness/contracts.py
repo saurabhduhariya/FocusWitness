@@ -270,7 +270,13 @@ def validate_model_json(
     max_depth: int = 12,
 ) -> TModel:
     """Strictly parse JSON object and validate it into a strict Pydantic model."""
-    parsed = parse_strict_json(raw, max_bytes=max_bytes, max_depth=max_depth)
+    return validate_model_object(
+        model_cls, parse_strict_json(raw, max_bytes=max_bytes, max_depth=max_depth)
+    )
+
+
+def validate_model_object(model_cls: type[TModel] | Any, parsed: Any) -> TModel:
+    """Validate an object already checked by the strict JSON parser."""
     if not isinstance(parsed, dict):
         raise ContractValidationError(
             "Top-level JSON value must be an object",
@@ -284,7 +290,7 @@ def validate_model_json(
         return TypeAdapter(model_cls).validate_python(converted, strict=True)
     except ValidationError as exc:
         raise ContractValidationError(
-            f"Contract validation failed: {exc.errors()[0]['msg']}",
+            f"Contract validation failed: {exc.errors(include_input=False)[0]['msg']}",
             stage="validate",
             code="invalid-input",
         ) from exc

@@ -2,6 +2,7 @@
 
 import json
 import time
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -9,13 +10,13 @@ import pytest
 from openminion.modules.llm.schemas import ToolCall
 
 from focuswitness.config import GEMINI_BASE_URL, GEMINI_MODEL, validate_sdk_profile_file
-from focuswitness.contracts import CaseSpec, IntentDraft
-from focuswitness.errors import FocusWitnessError
+from focuswitness.contracts import CaseSpec, IntentDraft, validate_model_json
+from focuswitness.errors import ContractValidationError, FocusWitnessError
 from focuswitness.evidence import create_run, finalize, load_events
 from focuswitness.fixtures import snapshot
 from focuswitness.gemini import GeminiConversation
 from focuswitness.intent import confirm
-from focuswitness.investigate import investigate
+from focuswitness.investigate import GeminiClarification, GeminiProposalReply, investigate
 from focuswitness.replay import ValidatedReplay
 from focuswitness.sdk import run_sdk_turn
 from focuswitness.testcheck import verify_run
@@ -58,7 +59,19 @@ def _response(*parts):
     }
 
 
-def _fixture_provider(index, request):
+def _terminal(proposal):
+    return {
+        "proposal": proposal,
+        "finalization_status": {
+            "status": "final_answer",
+            "reasoning": "Done",
+            "remaining_work": "",
+            "blocking_reason": "",
+        },
+    }
+
+
+def _fixture_provider(index, request, terminal_override=None):
     from test_exposure import _unwrap_tool_msg
 
     assert all(
@@ -102,7 +115,13 @@ def _fixture_provider(index, request):
         return _response(_call("describe_controls", {}, "observe-1"))
 
     assert replies[0]["id"] == "observe-1" and replies[0]["name"] == "describe_controls"
-    observed = _unwrap_tool_msg({"content": replies[0]["response"]["result"]})
+    response = replies[0]["response"]["result"]
+    if "responseJsonSchema" in request["generationConfig"]:
+        assert isinstance(response, dict)
+        observed = response
+    else:
+        assert isinstance(response, str)
+        observed = _unwrap_tool_msg({"content": response})
     initial = observed["obs"]
     target = next(
         c["id"]
@@ -115,20 +134,10 @@ def _fixture_provider(index, request):
     if any(c["id"] == target and c["matches"] > 1 for c in initial["controls"]):
         assert len(replies) == 1 and not tools
         assert request["generationConfig"]["responseMimeType"] == "application/json"
+        _assert_terminal_schema(request)
+        answer = _terminal({"kind": "clarify", "question": "Which Delta control?"})
         return _response(
-            {
-                "text": json.dumps(
-                    {
-                        "proposal": {"kind": "clarify", "question": "Which Delta control?"},
-                        "finalization_status": {
-                            "status": "final_answer",
-                            "reasoning": "Ambiguous",
-                            "remaining_work": "",
-                            "blocking_reason": "",
-                        },
-                    }
-                )
-            }
+            {"text": json.dumps(answer if terminal_override is None else terminal_override)}
         )
     original_args = {"target_ref": target, "activation_key": "Enter"}
     if len(replies) == 1:
@@ -141,38 +150,81 @@ def _fixture_provider(index, request):
         part for content in request["contents"] for part in content["parts"]
     ]
     assert not tools and request["generationConfig"]["responseMimeType"] == "application/json"
-    final_schema = request["generationConfig"]["responseJsonSchema"]["properties"]
-    assert "before" not in final_schema["proposal"]["properties"]
-    assert final_schema["finalization_status"]["properties"]["status"]["enum"] == ["final_answer"]
-    observed = _unwrap_tool_msg({"content": replies[1]["response"]["result"]})
+    _assert_terminal_schema(request)
+    observed = replies[1]["response"]["result"]
     assert observed["obs"]["stage"] == "open"
-    return _response(
+    answer = _terminal(
         {
-            "text": json.dumps(
-                {
-                    "proposal": {
-                        "kind": "plan",
-                        "trigger_ref": target,
-                        "dialog_obs": observed["obs"]["obs_id"],
-                        "inside": [],
-                        "dismiss": "Escape",
-                    },
-                    "finalization_status": {
-                        "status": "final_answer",
-                        "reasoning": "Done",
-                        "remaining_work": "",
-                        "blocking_reason": "",
-                    },
-                }
-            )
-        }
+            "kind": "plan",
+            "trigger_ref": target,
+            "dialog_obs": observed["obs"]["obs_id"],
+            "inside": [],
+            "dismiss": "Escape",
+        },
+    )
+    return _response(
+        {"text": json.dumps(answer if terminal_override is None else terminal_override)}
     )
 
 
-@pytest.mark.browser
-@pytest.mark.detached
-@pytest.mark.parametrize("ambiguous", [False, True])
-def test_openminion_preserves_signed_history_through_a_grounded_outcome(tmp_path, ambiguous):
+def _assert_terminal_schema(request):
+    assert any(
+        "The matches field counts distinct browser controls" in part["text"]
+        and "Choose plan only if try_path actually returned an open observation" in part["text"]
+        for part in request["systemInstruction"]["parts"]
+    )
+    schema = request["generationConfig"]["responseJsonSchema"]
+    assert set(schema["required"]) == {"proposal", "finalization_status"}
+    final_schema = schema["properties"]
+    branches = {
+        branch["properties"]["kind"]["enum"][0]: branch
+        for branch in final_schema["proposal"]["anyOf"]
+    }
+    plan, clarification = branches["plan"], branches["clarify"]
+    assert (
+        set(plan["properties"])
+        == set(plan["required"])
+        == {"kind", "trigger_ref", "dialog_obs", "inside", "dismiss"}
+    )
+    assert set(clarification["properties"]) == {"kind", "question", "candidates"}
+    assert set(clarification["required"]) == {"kind", "question"}
+    assert plan["additionalProperties"] is clarification["additionalProperties"] is False
+    assert {"type": "null"} in clarification["properties"]["candidates"]["anyOf"]
+    assert final_schema["finalization_status"]["properties"]["status"]["enum"] == ["final_answer"]
+
+
+@pytest.mark.parametrize("fields", [{}, {"candidates": None}, {"candidates": ["c1", "c2"]}])
+def test_clarification_accepts_only_its_own_fields_with_optional_references(fields):
+    question = "Which matching control?"
+    reply = validate_model_json(
+        GeminiProposalReply,
+        json.dumps(_terminal({"kind": "clarify", "question": question} | fields)),
+    )
+    refs = tuple(fields["candidates"]) if fields.get("candidates") is not None else None
+    assert reply.proposal.root == GeminiClarification(
+        kind="clarify", question=question, candidates=refs
+    )
+
+
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        {"kind": "clarify"},
+        {"kind": "clarify", "question": None},
+        {"kind": "clarify", "question": "x" * 97},
+        {"kind": "clarify", "question": "  Which control?"},
+        {"kind": "clarify", "question": "Which control?", "candidates": ["c1"]},
+        {"kind": "clarify", "question": "Which control?", "candidates": ["c1", "c1"]},
+        {"kind": "clarify", "question": "Which control?", "trigger_ref": None},
+        {"kind": "plan", "trigger_ref": "c1", "dialog_obs": "o1", "dismiss": "Escape"},
+    ],
+)
+def test_malformed_terminal_proposals_are_rejected(proposal):
+    with pytest.raises(ContractValidationError):
+        validate_model_json(GeminiProposalReply, json.dumps(_terminal(proposal)))
+
+
+def _investigate_fixture(tmp_path, ambiguous, terminal_override=None):
     candidate_path = "controls/duplicate-row" if ambiguous else "dev/candidate"
     build = snapshot(ROOT / "fixtures" / candidate_path, build_id="candidate", project_root=ROOT)
     reference = snapshot(ROOT / "fixtures/dev/reference", build_id="reference", project_root=ROOT)
@@ -197,10 +249,18 @@ def test_openminion_preserves_signed_history_through_a_grounded_outcome(tmp_path
         run=run,
         candidate=build,
         profile=PROFILE,
-        transport=_fixture_provider,
+        transport=partial(_fixture_provider, terminal_override=terminal_override),
         max_provider_requests=8,
     )
     events = load_events(run.run_dir)[0]
+    return result, events, run, case, build, reference, intent
+
+
+@pytest.mark.browser
+@pytest.mark.detached
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_openminion_preserves_signed_history_through_a_grounded_outcome(tmp_path, ambiguous):
+    result, events, run, case, build, reference, intent = _investigate_fixture(tmp_path, ambiguous)
     if ambiguous:
         assert result.plan is None and result.reason == "ambiguous-subject"
         assert run.state.verdict == "NEEDS_CLARIFICATION"
@@ -240,6 +300,77 @@ def test_openminion_preserves_signed_history_through_a_grounded_outcome(tmp_path
         ]
         == 30
     )
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_clarification_requires_actual_ambiguity_and_matching_references(tmp_path, ambiguous):
+    proposal = {"kind": "clarify", "question": "Which matching control?"}
+    if ambiguous:
+        proposal["candidates"] = ["c_unknown_one", "c_unknown_two"]
+    result, events, run, *_ = _investigate_fixture(tmp_path, ambiguous, _terminal(proposal))
+    assert result.plan is None and result.reason == "subject-unverified"
+    assert run.state.verdict == "INCONCLUSIVE"
+    assert all(
+        event.payload["stage"] == "grounding" and event.payload["envelope"] == "interpreted"
+        for event in events
+        if event.event_type == "exploration.proposal-check"
+    )
+    assert [event.payload["name"] for event in events if event.event_type == "tool.returned"] == (
+        ["describe_controls"] if ambiguous else ["describe_controls", "try_path"]
+    )
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("valid_envelope", [True, False])
+def test_terminal_rejection_reports_bounded_field_diagnostics(tmp_path, valid_envelope):
+    proposal = {
+        "kind": "clarify",
+        "candidates": "private-candidate-value",
+        "trigger_ref": None,
+        **{f"private-field-{i}": "private-question-value" for i in range(20)},
+    }
+    answer = (
+        _terminal(proposal)
+        if valid_envelope
+        else {"proposal": {"kind": "clarify", "question": "Which control?"}}
+    )
+    result, events, run, *_ = _investigate_fixture(tmp_path, True, answer)
+    assert result.plan is None and result.reason == "invalid-input"
+    assert run.state.verdict == "INCONCLUSIVE"
+    checks = [event.payload for event in events if event.event_type == "exploration.proposal-check"]
+    assert len(checks) == 2
+    for check in checks:
+        assert check["proposal_kind"] == "clarify"
+        if valid_envelope:
+            assert check["stage"] == "proposal-schema" and check["envelope"] == "interpreted"
+            assert check["truncated"] and len(check["errors"]) == 8
+            assert {
+                "location": ("proposal", "clarify", "question"),
+                "type": "missing",
+                "input_type": None,
+            } in check["errors"]
+            assert {
+                "location": ("proposal", "clarify", "candidates"),
+                "type": "tuple_type",
+                "input_type": "str",
+            } in check["errors"]
+            assert {
+                "location": ("proposal", "clarify", "trigger_ref"),
+                "type": "extra_forbidden",
+                "input_type": "NoneType",
+            } in check["errors"]
+            assert any(error["location"][-1] == "<unknown>" for error in check["errors"])
+        else:
+            assert check["stage"] == "terminal-envelope" and check["envelope"] == "invalid-envelope"
+            assert check["errors"] == (
+                {"location": ("finalization_status",), "type": "missing", "input_type": None},
+            )
+    recorded = (run.run_dir / "events.jsonl").read_bytes()
+    assert b"private-" not in recorded and b"synthetic-signature-" not in recorded
+    assert [event.payload["name"] for event in events if event.event_type == "tool.returned"] == [
+        "describe_controls"
+    ]
 
 
 def test_pinned_sdk_call_shape_cannot_retain_signature_and_codec_rejects_wrong_id():

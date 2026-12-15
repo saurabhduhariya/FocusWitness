@@ -1,4 +1,4 @@
-"""Opt-in, bounded author outcomes through the installed CLI and actual Groq."""
+"""Opt-in, bounded author outcomes through the installed CLI and selected provider."""
 
 from __future__ import annotations
 
@@ -97,6 +97,12 @@ def _author(tmp_path, case):
         "tool_returns": [
             event.payload["name"] for event in bundle.events if event.event_type == "tool.returned"
         ],
+        "proposal_checks": [
+            event.payload
+            for event in bundle.events
+            if event.event_type == "exploration.proposal-check"
+        ],
+        "generated_test_exists": "generated/test_focus.py" in bundle.files,
         "destination_exists": destination.exists(),
         "test_hash": bundle.result.state.eligible_artifact_hash,
         "detached_exit_codes": [item["process_rc"] for item in checks],
@@ -147,4 +153,4 @@ def test_live_author_abstains_on_ambiguous_opener(tmp_path):
     assert data["reason"] == "ambiguous-subject"
     assert "describe_controls" in data["tool_returns"] and "try_path" not in data["tool_entries"]
     assert data["test_hash"] is None and data["detached_exit_codes"] == []
-    assert not data["destination_exists"]
+    assert not data["generated_test_exists"] and not data["destination_exists"]

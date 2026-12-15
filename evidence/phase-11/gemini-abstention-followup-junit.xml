@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites>
+  <testsuite errors="0" failures="1" skipped="0" tests="1" time="19.439" timestamp="2026-12-15T17:38:54.064534+05:30" name="gemini-abstention-02">
+    <testcase classname="tests.live.test_author_e2e" name="test_live_author_abstains_on_ambiguous_opener" time="19.283">
+      <failure message="Live acceptance assertion failed. See the sanitized JSON receipt." />
+    </testcase>
+  </testsuite>
+  <testsuite errors="0" failures="0" skipped="0" tests="1" time="17.369" timestamp="2026-12-15T17:42:54.029176+05:30" name="gemini-abstention-03">
+    <testcase classname="tests.live.test_author_e2e" name="test_live_author_abstains_on_ambiguous_opener" time="17.269" />
+  </testsuite>
+</testsuites>

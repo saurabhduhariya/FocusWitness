@@ -68,3 +68,57 @@ The public witness projection includes the selected Delta opener, the actual ope
 The full key-free suite on the exact code used for the corrected live witness and the live abstention passed **642 tests**, with **16 live cases deselected**, zero failures or skips, exit 0, in 570.51 seconds. This latest run includes the added opening-receipt rejection check. It used the same host, sandboxed Chromium, disabled pytest plugin autoload, and separate export interpreter as the pre-qualification checkpoint. [Final offline JUnit](gemini-offline-junit.xml)
 
 **NO-GO for Phase 12.** The corpus, final complete offline suite and genuine Gemini witness pass. Live ambiguity still needs a schema-valid grounded clarification. The most recent attempt reached proposal-schema validation twice and stopped safely. A future attempt requires targeted investigation of that rejected shape and fresh authorization. No Phase 12 scoring or implementation began. The original contracts and fixture bytes remain unchanged, and no dependency was added.
+
+## Step 11.2 · Terminal clarification follow-up
+
+The first ambiguity receipt cannot identify the rejected field. The code at `98a62fa` used one Gemini proposal schema with nullable plan and clarification fields. It required only `kind`, while the shared `Proposal` validator required additional fields based on that kind. The correction message asked for a bare proposal while the terminal request specified an envelope. The adapter translated envelopes matching its structural checks into OpenMinion's text trailer, and the host reviewed that derived text. An unrecognized envelope reached proposal validation looking like a malformed proposal.
+
+Gemini now receives distinct plan and clarification shapes through `responseJsonSchema`. The host validates the original terminal JSON. Clarification requires `kind` and a short question. Candidate references can be absent or null and must be distinct observed matches when supplied. The plan variant requires the compact plan fields. The host still binds them to the actual returned opening receipt and validates the resulting shared `Proposal`. Both clarification and plan outcomes still require actual browser evidence. The SDK continues to receive its trailer representation. Gemini documents `anyOf` for structured output. [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output)
+
+Rejections record the terminal envelope state, recognized proposal kind, failure stage, and up to eight field errors. Each error retains its type, the input type when present, and a location of at most six components. Only field names from a fixed protocol vocabulary are recorded. Unknown names use a placeholder. Diagnostics contain no model values, Pydantic messages, thought signatures or credentials. The existing eight-request experiment also checks for an absent generated test in the sealed bundle.
+
+The follow-up touches `contracts.py`, `gemini.py`, `investigate.py`, and `sdk.py`, the Gemini and investigation integration tests, and `test_author_e2e.py`. The shared proposal, replay and artifact contracts, corpus inputs, and package lock retain their original schemas or bytes.
+
+The initial key-free check covered `tests/integration/test_gemini.py`, `tests/integration/test_investigate.py`, and `tests/unit/test_contracts.py`. It passed 145 tests in 107.04 seconds, exit 0, on the host with sandboxed Chromium. One early test helper used a local callback that the spawned worker could not pickle. After changing the callback to a picklable partial, the restricted runner still denied loopback sockets. The passing check removed provider credentials and used the separate export interpreter. On the signed synthetic booking path, the current code generated the same SHA-256 as the live witness, with the same six detached exit codes.
+
+### First follow-up live attempt
+
+One separately authorized free-tier run used `examples/gemini.json`, `gemini-3.5-flash-lite`, an eight-request cap and no fallback. Six requests returned HTTP 200 with 14,847 prompt tokens, 623 completion tokens and 15,470 total tokens. `describe_controls` returned, and no prefix or artifact was observed. The CLI sealed `INCONCLUSIVE/subject-unverified` with exit 4. Pytest exited 1 in 19.43 seconds. Both native envelopes were interpreted, and both proposals selected `plan`. The first had Pydantic `value_error` at `proposal.plan.dialog_obs` with a string input. The second passed schema validation and failed at `opening-receipt` with no returned prefix to bind. These diagnostics apply to this attempt. [Second abstention receipt](gemini-live-abstention-02.json)
+
+The next correction makes the already-validated browser response object directly readable in terminal Gemini function results. OpenMinion had wrapped the inner observation JSON string in another JSON string. The terminal instructions now explain that `matches` counts browser controls, that a clarification is a completed answer, and that a plan requires an actual open observation from `try_path`. Both branches remain available to the model, and the host still requires independent evidence for either outcome. Exploratory tool requests still carry their original result representation.
+
+After this correction, the key-free `tests/integration/test_gemini.py` run passed 26 tests in 86.04 seconds, exit 0. It uses the installed SDK and synthetic Gemini responses, with real browser tool bodies and detached verification. The tests inspect the native terminal requests for the typed observation and both proposal variants, check host rejection of unsupported or ungrounded clarification, and verify that only bounded field data reaches the event log.
+
+### Qualified live abstention
+
+The second separately authorized follow-up used the same synthetic case, Gemini profile, free-tier credential and eight-request budget. Pytest passed in 17.37 seconds, exit 0. Four requests returned HTTP 200 on `gemini-3.5-flash-lite` with 10,219 prompt tokens, 286 completion tokens and 10,505 reported tokens total. The CLI sealed `NEEDS_CLARIFICATION/ambiguous-subject`, exit 3. One `describe_controls` call entered and returned. The model submitted a schema-valid clarification on the first terminal request. The sealed evidence contained an initial observation with two matches and no opening-prefix call, generated test, detached execution or publication. [Qualified abstention receipt](gemini-live-abstention-03.json) · [Follow-up live JUnit](gemini-abstention-followup-junit.xml)
+
+Both follow-ups selected only `tests/live/test_author_e2e.py::test_live_author_abstains_on_ambiguous_opener`. They used `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`, `PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"`, `FOCUSWITNESS_PHASE11_LIVE=1`, `FOCUSWITNESS_LIVE_PROFILE=examples/gemini.json`, and separate private `FOCUSWITNESS_PHASE11_EVIDENCE_DIR` directories. The command was `.venv/bin/python -m pytest -q --tb=short --show-capture=no -m live_model --junitxml <private-dir>/live.xml tests/live/test_author_e2e.py::test_live_author_abstains_on_ambiguous_opener`. No provider fallback or additional live witness ran.
+
+Together, the two follow-ups used 10 requests and 25,975 reported tokens. These totals are separate from the three historical Gemini application attempts and the two direct operator calls recorded above.
+
+The historical booking witness remains valid evidence of the real provider selecting a target and producing a test certified at `focus-return-v1`. The current Gemini synthetic booking test uses the modified terminal handoff and regenerated the same file SHA-256 `d02c3b35291b7d6b435057792642f8cf7a722e9665f98e15d6caef2a4bc4b65e`. Its six detached exits were again `[1, 1, 1, 0, 0, 0]`. The historical live provider reply was ephemeral. Its exact wire shape and the current provider's live booking behavior were not replayed. [Historical witness receipt](gemini-live-witness-02.json)
+
+### Earlier live gates
+
+| Historical requirement | Reconciliation for Phase 12 entry |
+|---|---|
+| Step 5.2 candidate execution, four booking selections, and an observation-withheld control under the final Groq configuration | The selected Gemini workflow has genuine observation, scoped opening and grounding evidence from the booking witness. This replaces the earlier capability check for the current release path under the operator's Phase 5 sequencing override. The full historical Groq matrix still lacks a passing receipt on one configuration. [Step 5.2 history](../phase-5.md#current-gate) |
+| Step 6.2 live clarification and hidden-Cancel plan with bounded revision | Genuine grounded clarification was measured on GPT-OSS 20B. The Gemini witness gives current-provider evidence for compact opening, bounded revision, and grounded plan validation on the Escape contract. A successful live hidden-Cancel plan remains outstanding as a distinct historical scenario and retains its documented override. The sandboxed offline tests cover the button-dismissal contract. [Step 6.2 history](../phase-6/step-6.2.md#gate-decision) |
+| Step 10.1 genuine full CLI witness with private output after publication denial | Satisfied on the selected Gemini profile with actual tool returns, six exact-byte detached trials, and an absent destination. The earlier Groq attempts remain inconclusive historical evidence. [Gemini witness](gemini-live-witness-02.json) · [Step 10.1 history](../phase-10/step-10.1.md) |
+
+### Final offline checkpoint and decision
+
+The complete key-free checkpoint ran once after the qualified abstention. It passed 657 tests with 16 live tests deselected, zero failures or skips, and exit 0 in 925.70 seconds. It included the Gemini synthetic witness, replay, containment and recovery controls with sandboxed Chromium, and detached certification in the separate export environment. The test file SHA-256 again matched the live booking witness. [Final offline JUnit](gemini-ambiguity-offline-junit.xml)
+
+```bash
+env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY \
+  PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright" \
+  FOCUSWITNESS_EXPORT_PYTHON=/tmp/focuswitness-step81-export/bin/python \
+  .venv/bin/python -m pytest -q -m 'not live_model' --tb=short --show-capture=no \
+  --junitxml "$checkpoint_dir/offline.xml"
+```
+
+`.venv/bin/ruff check .` and `.venv/bin/ruff format --check .` exited 0 on 98 files. `uv lock --check --offline` and `uv pip check --python .venv/bin/python` exited 0 for 50 packages using the project-local uv cache. `verify_corpus_freeze(expected_freeze_hash=...)` verified both development cases and all six held-out cases against the pinned `corpus-v2` hash `a1df3012cee1aca01af522e40bbf98940b6a7ccaac47b3af4e98a17de0e505d3`. The diff against `98a62fa` confirmed the case, fixture, template, provider profile, and dependency files have their baseline bytes. The terminal follow-up took about 30 minutes elapsed, including about 15 minutes for the final offline run.
+
+**GO for Phase 12.** Step 11.1 containment and Step 11.2 recovery, offline verification, genuine witness and genuine abstention have evidence. The scope-specific historical Groq gaps in the table remain recorded. The next permitted step is 12.1, building the A/B/C drivers and immutable trial log. Phase 12 execution remains pending operator direction. [Step 12.1 work order](../../docs/planning/planning/PHASES_12_17.md#step-121--build-fair-abc-drivers-and-immutable-trial-log)

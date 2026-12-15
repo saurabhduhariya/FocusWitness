@@ -2,10 +2,38 @@
 
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Generic, Literal, Self, TypeVar
 
-from focuswitness.contracts import canonical_json_str
-from focuswitness.errors import SdkBoundaryError
+from pydantic import Field, model_validator
+
+from focuswitness.contracts import (
+    CanonicalModel,
+    ToolResponse,
+    canonical_json_str,
+    parse_strict_json,
+    validate_model_json,
+)
+from focuswitness.errors import ContractValidationError, SdkBoundaryError
+
+_Proposal = TypeVar("_Proposal")
+
+
+class GeminiFinalizationStatus(CanonicalModel):
+    status: Literal["final_answer"]
+    reasoning: str = Field(max_length=160)
+    remaining_work: Literal[""]
+    blocking_reason: Literal[""]
+
+    @model_validator(mode="after")
+    def _bounded_trailer(self) -> Self:
+        if len(canonical_json_str(self).encode("utf-8")) > 512:
+            raise ValueError("Finalization status exceeds the trailer byte limit")
+        return self
+
+
+class GeminiTerminalReply(CanonicalModel, Generic[_Proposal]):
+    proposal: _Proposal
+    finalization_status: GeminiFinalizationStatus
 
 
 def _protocol_error() -> SdkBoundaryError:
@@ -14,20 +42,36 @@ def _protocol_error() -> SdkBoundaryError:
     )
 
 
+def _terminal_browser_result(content: str) -> str | dict[str, Any]:
+    """Expose the validated observation directly to the terminal model request."""
+    try:
+        wrapper = parse_strict_json(content, max_bytes=8192)
+        result = validate_model_json(ToolResponse, wrapper["outputs"]["data"], max_bytes=8192)
+    except (ContractValidationError, KeyError, TypeError):
+        return content
+    return result.model_dump(mode="json")
+
+
 def _native_schema(schema: Any) -> Any:
     if isinstance(schema, list):
         return [_native_schema(item) for item in schema]
     if not isinstance(schema, dict):
         return schema
-    return {
+    result = {
         key: (
             {name: _native_schema(child) for name, child in value.items()}
             if key in ("properties", "$defs")
             else _native_schema(value)
         )
         for key, value in schema.items()
-        if key not in ("default", "title")
+        if key not in ("default", "title", "discriminator")
     }
+    if "const" in result:
+        result["enum"] = [result.pop("const")]
+    if "oneOf" in result and "discriminator" in schema:
+        # The branches require distinct kind values, so their alternatives cannot overlap.
+        result["anyOf"] = result.pop("oneOf")
+    return result
 
 
 def gemini_usage(reply: dict) -> dict:
@@ -61,6 +105,7 @@ class GeminiConversation:
         system, contents = [], []
         pending: dict[str, str] = {}
         seen: set[str] = set()
+        response_format = payload.get("response_format")
         for message in payload["messages"]:
             role, content = message["role"], message.get("content") or ""
             if not isinstance(content, str):
@@ -97,6 +142,11 @@ class GeminiConversation:
                 name = pending.pop(identifier, None)
                 if name is None:
                     raise _protocol_error()
+                result = (
+                    _terminal_browser_result(content)
+                    if response_format and name in ("describe_controls", "try_path")
+                    else content
+                )
                 contents.append(
                     {
                         "role": "user",
@@ -105,7 +155,7 @@ class GeminiConversation:
                                 "functionResponse": {
                                     "id": identifier,
                                     "name": name,
-                                    "response": {"result": content},
+                                    "response": {"result": result},
                                 }
                             }
                         ],
@@ -125,7 +175,7 @@ class GeminiConversation:
         result: dict[str, Any] = {"contents": contents, "generationConfig": generation}
         if system:
             result["systemInstruction"] = {"parts": system}
-        if response_format := payload.get("response_format"):
+        if response_format:
             generation["responseMimeType"] = "application/json"
             generation["responseJsonSchema"] = _native_schema(
                 response_format["json_schema"]["schema"]
