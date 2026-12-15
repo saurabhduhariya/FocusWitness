@@ -34,7 +34,11 @@ from openminion.modules.tool.framework import derive_tool_specs
 
 from focuswitness.config import (
     DEFAULT_CAPS,
+    GEMINI_BASE_URL,
+    GEMINI_MODEL,
+    GROQ_BASE_URL,
     GROQ_FALLBACK_MODEL,
+    GROQ_MODEL_ORDER,
     GROQ_PRIMARY_MODEL,
     RuntimeCaps,
     SdkProfileSummary,
@@ -67,6 +71,7 @@ from focuswitness.errors import (
     SdkBoundaryError,
     sanitize_summary,
 )
+from focuswitness.gemini import GeminiConversation, gemini_usage
 from focuswitness.tools import (
     DESCRIBE_CONTROLS_NAME,
     TRY_PATH_NAME,
@@ -75,7 +80,6 @@ from focuswitness.tools import (
 )
 
 DEFAULT_CONTROL_SCHEMAS: frozenset[str] = frozenset({"respond", "clarify", "submit_output"})
-_GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 _SDK_RUNTIME_LOCK = threading.Lock()
 _IDENTIFIER_CHECK_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
 _PERMANENT_GRANT_VALUES: frozenset[str] = frozenset(
@@ -105,6 +109,7 @@ class WireRequestCapture(CanonicalModel):
     request_id_sha256: Sha256Hex | None = None
     prompt_tokens: NonNegInt | None = None
     completion_tokens: NonNegInt | None = None
+    total_tokens: NonNegInt | None = None
     http_status: int | None = None
     rate_limit: Literal["TPM", "TPD", "unspecified"] | None = None
     provider_error: Literal["tool_use_failed", "json_validate_failed", "other"] | None = None
@@ -279,7 +284,9 @@ def _annotate_wire_tool_hints(fn_name: str, params: dict[str, Any]) -> dict[str,
     return params
 
 
-def _strip_optional_task_update(tool_item: Mapping[str, Any]) -> dict[str, Any]:
+def _strip_optional_task_update(
+    tool_item: Mapping[str, Any], *, groq_hints: bool = True
+) -> dict[str, Any]:
     fn = dict(tool_item.get("function") or {})
     fn_name = str(fn.get("name") or "")
     params = dict(fn.get("parameters") or {})
@@ -298,7 +305,8 @@ def _strip_optional_task_update(tool_item: Mapping[str, Any]) -> dict[str, Any]:
     defs_map = params.get("$defs")
     if isinstance(defs_map, Mapping):
         params = _resolve_local_schema_refs(params, defs_map)
-    params = _annotate_wire_tool_hints(fn_name, params)
+    if groq_hints:
+        params = _annotate_wire_tool_hints(fn_name, params)
     fn["parameters"] = params
     return {**tool_item, "function": fn}
 
@@ -349,7 +357,9 @@ def _rewrite_standalone_control_schema(functions: Mapping[str, Any]) -> dict[str
     }
 
 
-def _typed_response_format(output_type: type[CanonicalModel]) -> dict[str, Any]:
+def _typed_response_format(
+    output_type: type[CanonicalModel], *, strict_fields: bool = True
+) -> dict[str, Any]:
     schema = output_type.model_json_schema()
 
     def strict(node: Any) -> Any:
@@ -365,18 +375,21 @@ def _typed_response_format(output_type: type[CanonicalModel]) -> dict[str, Any]:
             result["additionalProperties"] = False
         return result
 
+    resolved = _resolve_local_schema_refs(schema, schema.get("$defs", {}))
     return {
         "type": "json_schema",
         "json_schema": {
             "name": output_type.__name__,
-            "strict": True,
-            "schema": strict(_resolve_local_schema_refs(schema, schema.get("$defs", {}))),
+            "strict": strict_fields,
+            "schema": strict(resolved) if strict_fields else resolved,
         },
     }
 
 
-def _terminal_response_format(output_type: type[CanonicalModel]) -> dict[str, Any]:
-    response_format = _typed_response_format(output_type)
+def _terminal_response_format(
+    output_type: type[CanonicalModel], *, strict_fields: bool = True
+) -> dict[str, Any]:
+    response_format = _typed_response_format(output_type, strict_fields=strict_fields)
     contract = response_format["json_schema"]
     status_properties = {
         "status": {"type": "string", "enum": ["final_answer", "incomplete", "blocked"]},
@@ -384,6 +397,11 @@ def _terminal_response_format(output_type: type[CanonicalModel]) -> dict[str, An
         "remaining_work": {"type": "string"},
         "blocking_reason": {"type": "string"},
     }
+    if not strict_fields:
+        status_properties["status"]["enum"] = ["final_answer"]
+        status_properties["reasoning"]["maxLength"] = 160
+        for status_field in ("remaining_work", "blocking_reason"):
+            status_properties[status_field]["enum"] = [""]
     contract["name"] = f"{output_type.__name__}Reply"
     contract["schema"] = {
         "type": "object",
@@ -810,6 +828,35 @@ def _sanitized_temp_profile(profile_path: Path, summary: SdkProfileSummary) -> s
     """Load, verify secret-free, and normalize the agent profile JSON for temp workspace."""
     raw = json.loads(profile_path.read_text(encoding="utf-8"))
     assert_no_secrets(raw, context="sdk_runtime_profile")
+    if summary.provider_id == "gemini":
+        # Use the SDK's native tool pipeline with a fixed internal OpenAI adapter.
+        # Its transport hook below is the only path to the Gemini HTTPS endpoint.
+        raw = {
+            "default_agent": summary.default_agent,
+            "agents": {
+                summary.default_agent: {
+                    "name": summary.default_agent,
+                    "provider": "openai",
+                    "model_connections": {
+                        "openai": {
+                            "default": True,
+                            "provider": "openai",
+                            "models": [GEMINI_MODEL],
+                        }
+                    },
+                }
+            },
+            "providers": {
+                "openai": {
+                    "model": GEMINI_MODEL,
+                    "api_key_env": "GEMINI_API_KEY",
+                    "base_url": GEMINI_BASE_URL,
+                    "tool_call_strategy": "native",
+                    "timeout_seconds": summary.timeout_seconds or 30,
+                }
+            },
+            "enabled_channels": ["console"],
+        }
     # Ensure schema_exposure stays explicit & isolated config never carries inline credentials
     runtime_cfg = dict(raw.get("runtime") or {})
     runtime_cfg["daemon_auto_start"] = False
@@ -891,17 +938,23 @@ def run_sdk_turn(
             stage="explore",
             code="scope-denied",
         )
+    gemini = GeminiConversation() if summary.provider_id == "gemini" else None
+    sdk_provider = "openai" if gemini is not None else summary.provider_id
     if live:
+        groq_allowed = (
+            summary.provider_id == "groq"
+            and (summary.base_url or "").rstrip("/") == GROQ_BASE_URL
+            and summary.api_key_env == "GROQ_API_KEY"
+            and summary.model_id in GROQ_MODEL_ORDER
+        )
         if (
-            summary.provider_id != "groq"
-            or (summary.base_url or "").rstrip("/") != _GROQ_BASE_URL
-            or summary.api_key_env != "GROQ_API_KEY"
+            (gemini is None and not groq_allowed)
             or extra_tools
             or not isolate_env
             or not use_approval_gate
         ):
             raise PolicyViolationError(
-                "Live SDK turns require the isolated Groq browser-tool profile",
+                "Live SDK turns require an approved isolated provider profile",
                 stage="explore",
                 code="scope-denied",
             )
@@ -961,6 +1014,11 @@ def run_sdk_turn(
         f"{summary.base_url.rstrip('/')}/chat/completions" if summary.base_url else ""
     )
 
+    http_endpoint = (
+        f"{GEMINI_BASE_URL}/models/{GEMINI_MODEL}:generateContent"
+        if gemini is not None
+        else expected_endpoint
+    )
     profile_json = _sanitized_temp_profile(profile_path, summary)
     wire_captures: list[WireRequestCapture] = []
 
@@ -972,7 +1030,11 @@ def run_sdk_turn(
     wire_requests = 0
     model_index = 0
     active_model = summary.model_id
-    adapter_name = f"openminion_{summary.tool_call_strategy or 'native'}"
+    adapter_name = (
+        "openminion_gemini_native"
+        if gemini is not None
+        else f"openminion_{summary.tool_call_strategy or 'native'}"
+    )
     server_ver = f"openminion-{pkg_version('openminion')}"
 
     active_gate = approval_gate
@@ -992,9 +1054,11 @@ def run_sdk_turn(
     stock_names_set: set[str] = set()
     runtime_inventory: RuntimeToolInventory | None = None
     http_meta: dict[str, Any] = {"status": None, "quota": None}
+    gemini_failure: SdkBoundaryError | None = None
+    native_terminal_reply: str | None = None
 
     def _rate_limit_summary() -> str:
-        message = f"Groq rate limit ({http_meta['rate_limit']})"
+        message = f"{summary.provider_id} rate limit ({http_meta['rate_limit']})"
         if http_meta["retry_after"] is not None:
             message += f". Provider retry estimate {http_meta['retry_after']} s"
         return message
@@ -1078,7 +1142,7 @@ def run_sdk_turn(
             )
 
         def _guarded_httpx_send(client: Any, request: Any, **kwargs: Any) -> Any:
-            if not live or request.method != "POST" or str(request.url) != expected_endpoint:
+            if not live or request.method != "POST" or str(request.url) != http_endpoint:
                 return _deny_other_http()
             response = real_httpx_send(client, request, **{**kwargs, "follow_redirects": False})
             http_meta["status"] = response.status_code
@@ -1089,16 +1153,37 @@ def run_sdk_turn(
                     error = response.json().get("error", {})
                     code = error.get("code")
                     message = str(error.get("message", ""))
+                    details = error.get("details", ())
+                    if not isinstance(details, list):
+                        details = ()
                 except (AttributeError, ValueError, httpx.HTTPError):
-                    code, message = None, ""
+                    code, message, details = None, "", ()
                 if response.status_code == 400:
                     http_meta["provider_error"] = (
                         code if code in ("tool_use_failed", "json_validate_failed") else "other"
                     )
                 else:
                     window = re.search(r"\b(TPM|TPD)\b", message)
-                    http_meta["rate_limit"] = window[1] if window else "unspecified"
+                    daily_quota = gemini is not None and any(
+                        "PerDay" in str(violation.get("quotaId", ""))
+                        for detail in details
+                        if isinstance(detail, dict)
+                        for violation in detail.get("violations", ())
+                        if isinstance(violation, dict)
+                    )
+                    http_meta["rate_limit"] = (
+                        "TPD" if daily_quota else window[1] if window else "unspecified"
+                    )
                     retry_after = response.headers.get("retry-after", "").strip()
+                    if gemini is not None and not retry_after:
+                        for detail in details:
+                            if isinstance(detail, dict):
+                                delay = re.fullmatch(
+                                    r"(\d{1,6})s", str(detail.get("retryDelay", ""))
+                                )
+                                if delay:
+                                    retry_after = delay[1]
+                                    break
                     http_meta["retry_after"] = (
                         retry_after if re.fullmatch(r"\d{1,6}", retry_after) else None
                     )
@@ -1122,7 +1207,7 @@ def run_sdk_turn(
             return response
 
         def _guarded_post(**kwargs: Any) -> dict[str, Any]:
-            nonlocal active_model, model_index, wire_requests
+            nonlocal active_model, gemini_failure, model_index, native_terminal_reply, wire_requests
             if cancel_event is not None and cancel_event.is_set():
                 raise SdkBoundaryError(
                     "Cancelled before provider request", stage="explore", code="user-cancelled"
@@ -1131,6 +1216,8 @@ def run_sdk_turn(
                 raise SdkBoundaryError(
                     "Investigation wall timeout reached", stage="explore", code="timeout"
                 )
+            if gemini_failure is not None:
+                raise gemini_failure
             if http_meta["status"] == 429:
                 raise SdkBoundaryError(_rate_limit_summary())
             if http_meta["status"] == 400 and http_meta["provider_error"] == "tool_use_failed":
@@ -1143,7 +1230,7 @@ def run_sdk_turn(
                     stage="explore",
                     code="budget-exhausted",
                 )
-            if kwargs.get("provider_name") != summary.provider_id:
+            if kwargs.get("provider_name") != sdk_provider:
                 raise PolicyViolationError(
                     "Provider mismatch in wire call",
                     stage="explore",
@@ -1165,9 +1252,12 @@ def run_sdk_turn(
                 )
             payload["model"] = active_model
             if payload.get("tools") and strip_entry_task_update:
-                payload["tools"] = [_strip_optional_task_update(item) for item in payload["tools"]]
+                payload["tools"] = [
+                    _strip_optional_task_update(item, groq_hints=gemini is None)
+                    for item in payload["tools"]
+                ]
 
-            if rewrite_control_schemas and payload.get("tools"):
+            if gemini is None and rewrite_control_schemas and payload.get("tools"):
                 fn_map = {
                     str(it["function"]["name"]): it["function"]
                     for it in payload["tools"]
@@ -1201,9 +1291,15 @@ def run_sdk_turn(
                 payload.pop("tools", None)
                 payload.pop("tool_choice", None)
                 payload.pop("parallel_tool_calls", None)
-                payload["response_format"] = _terminal_response_format(output_type)
+                payload["response_format"] = _terminal_response_format(
+                    output_type, strict_fields=gemini is None
+                )
                 payload["messages"] = [
-                    *_terminal_messages(payload["messages"]),
+                    *(
+                        payload["messages"]
+                        if gemini is not None
+                        else _terminal_messages(payload["messages"])
+                    ),
                     {
                         "role": "system",
                         "content": "Return the requested JSON object. Put the answer in proposal "
@@ -1246,7 +1342,9 @@ def run_sdk_turn(
                 and not payload.get("tools")
                 and "response_format" not in payload
             ):
-                payload["response_format"] = _typed_response_format(output_type)
+                payload["response_format"] = _typed_response_format(
+                    output_type, strict_fields=gemini is None
+                )
 
             wire_requests += 1
             subset_shapes = {k: v for k, v in declared_shapes.items() if k in allowed_wire_tools}
@@ -1268,7 +1366,102 @@ def run_sdk_turn(
             http_meta["retry_after"] = None
             resp_meta_arg = kwargs.get("response_metadata")
             resp_meta_sink = resp_meta_arg if isinstance(resp_meta_arg, dict) else {}
-            if live:
+            if gemini is not None:
+                try:
+                    native = gemini.request(payload, max_completion_tokens)
+                except (SdkBoundaryError, KeyError, TypeError, ValueError) as exc:
+                    gemini_failure = SdkBoundaryError(
+                        "Invalid Gemini continuation history", code="invalid-output"
+                    )
+                    raise gemini_failure from exc
+                native_tools = (
+                    native["tools"][0]["functionDeclarations"] if "tools" in native else ()
+                )
+                cap = cap.model_copy(
+                    update={
+                        "declared_tools": tuple(
+                            WireToolShape(
+                                name=tool["name"],
+                                properties=tuple(
+                                    sorted(tool["parametersJsonSchema"].get("properties", {}))
+                                ),
+                                required=tuple(
+                                    sorted(tool["parametersJsonSchema"].get("required", ()))
+                                ),
+                            )
+                            for tool in native_tools
+                            if tool["name"] in subset_shapes
+                        ),
+                        "input_bytes": len(canonical_json_str(native).encode("utf-8")),
+                    }
+                )
+                native_usage = {}
+                try:
+                    if live:
+                        with httpx.Client(trust_env=False) as client:
+                            response = client.post(
+                                http_endpoint,
+                                headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
+                                json=native,
+                                timeout=min(
+                                    float(kwargs["timeout_seconds"]),
+                                    max(0.01, eff_timeout - (time.monotonic() - t0)),
+                                ),
+                            )
+                        if response.status_code != 200:
+                            raise SdkBoundaryError(
+                                f"Gemini refused the request (HTTP {response.status_code})",
+                                code="invalid-output"
+                                if response.status_code == 400
+                                else "provider-unavailable",
+                            )
+                        response_data = response.json()
+                    else:
+                        assert transport is not None
+                        response_data = transport(wire_requests, native)
+                    if not isinstance(response_data, dict):
+                        raise SdkBoundaryError(
+                            "Invalid Gemini response object", code="invalid-output"
+                        )
+                    native_usage = gemini_usage(response_data)
+                    result = gemini.response(response_data, active_model, set(cap.tool_names))
+                    if result["model"] != active_model:
+                        raise PolicyViolationError("Gemini returned an unauthorized model")
+                except Exception as exc:
+                    gemini_failure = (
+                        exc
+                        if isinstance(exc, SdkBoundaryError)
+                        else SdkBoundaryError(
+                            "Gemini transport failed",
+                            code="timeout"
+                            if isinstance(exc, (httpx.TimeoutException, TimeoutError))
+                            else "invalid-output"
+                            if isinstance(exc, ValueError)
+                            else "provider-unavailable",
+                        )
+                    )
+                    record_wire(
+                        cap.model_copy(
+                            update={
+                                "http_status": http_meta["status"],
+                                "rate_limit": http_meta["rate_limit"],
+                                "retry_after_seconds": (
+                                    int(http_meta["retry_after"])
+                                    if http_meta["retry_after"]
+                                    else None
+                                ),
+                                "provider_error": http_meta["provider_error"]
+                                or ("other" if http_meta["status"] == 200 else None),
+                                **{
+                                    key: value
+                                    for key, value in native_usage.items()
+                                    if type(value) is int and value >= 0
+                                },
+                            }
+                        )
+                    )
+                    raise gemini_failure from None
+            elif live:
                 bounded = {
                     **payload,
                     "max_completion_tokens": max_completion_tokens,
@@ -1350,6 +1543,13 @@ def run_sdk_turn(
                     "request_id_sha256": sha256_bytes(req_id.encode("utf-8")) if req_id else None,
                     "prompt_tokens": p_tok if type(p_tok) is int and p_tok >= 0 else None,
                     "completion_tokens": c_tok if type(c_tok) is int and c_tok >= 0 else None,
+                    "total_tokens": (
+                        usage["total_tokens"]
+                        if isinstance(usage, Mapping)
+                        and type(usage.get("total_tokens")) is int
+                        and usage["total_tokens"] >= 0
+                        else None
+                    ),
                     "http_status": http_meta.get("status"),
                     "rate_limit": http_meta["rate_limit"],
                 }
@@ -1368,7 +1568,14 @@ def run_sdk_turn(
                                 code="scope-denied",
                             )
                         if isinstance(msg, dict):
+                            original_text = msg.get("content")
                             _unpack_terminal_reply(msg)
+                            if gemini is not None and isinstance(original_text, str):
+                                native_terminal_reply = msg["content"]
+                                if original_text in gemini.signed_text:
+                                    gemini.signed_text[msg["content"]] = gemini.signed_text[
+                                        original_text
+                                    ]
                     for tcall in msg.get("tool_calls") or ():
                         fn = tcall.get("function") if isinstance(tcall, Mapping) else None
                         cname = str((fn or {}).get("name") or "").strip()
@@ -1607,6 +1814,10 @@ def run_sdk_turn(
             patch.dict(os.environ, env_patch) if env_patch else nullcontext(),
             ExitStack() as stack,
         ):
+            if isolate_env:
+                for credential in ("GEMINI_API_KEY", "GROQ_API_KEY"):
+                    if credential != summary.api_key_env:
+                        os.environ.pop(credential, None)
             stack.enter_context(patch.object(openai_adapter, "_http_json_post", _guarded_post))
             stack.enter_context(patch.object(openai_adapter, "_http_json_get", _deny_other_http))
             stack.enter_context(
@@ -1677,6 +1888,7 @@ def run_sdk_turn(
                     message = user_message
                     thread_id = None
                     for turn in range(2 if revision is not None else 1):
+                        native_terminal_reply = None
                         remaining = eff_timeout - (time.monotonic() - t0)
                         if remaining <= 0:
                             raise SdkBoundaryError(
@@ -1706,10 +1918,13 @@ def run_sdk_turn(
                             raise SdkBoundaryError(_rate_limit_summary())
                         if revision is None or raw_res.run_state in ("timeout", "cancelled"):
                             break
-                        correction = revision(
+                        sdk_text = (
                             str(raw_res.text or "")
                             .removeprefix(f"{summary.default_agent}: ")
                             .strip()
+                        )
+                        correction = revision(
+                            (native_terminal_reply or "") if gemini is not None else sdk_text
                         )
                         if correction is None or turn == 1:
                             break
@@ -1721,6 +1936,8 @@ def run_sdk_turn(
             except TurnTimeoutError:
                 raise SdkBoundaryError("OpenMinion turn timed out", code="timeout") from None
             except ProviderError:
+                if gemini_failure is not None:
+                    raise gemini_failure from None
                 info = (
                     _rate_limit_summary()
                     if http_meta["status"] == 429

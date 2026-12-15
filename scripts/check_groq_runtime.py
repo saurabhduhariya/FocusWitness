@@ -21,12 +21,12 @@ EXPECTED = "59"
 MAX_COMPLETION_TOKENS = 256
 
 
-def load_key(env_file: Path | None) -> str:
+def load_key(env_file: Path | None, *, credential_env: str = "GROQ_API_KEY") -> str:
     if env_file is None:
-        return os.environ.get("GROQ_API_KEY", "").strip()
+        return os.environ.get(credential_env, "").strip()
     for line in env_file.read_text(encoding="utf-8").splitlines():
         name, separator, value = line.strip().removeprefix("export ").partition("=")
-        if separator and name.strip() == "GROQ_API_KEY":
+        if separator and name.strip() == credential_env:
             fields = shlex.split(value, comments=True)
             return fields[0] if len(fields) == 1 else ""
     return ""

@@ -30,11 +30,14 @@ from focuswitness.contracts import (
     CompiledNavigationAction,
     ConfirmedIntent,
     ControlObservation,
+    DismissKey,
     ExpectedBehavior,
     KeyboardAction,
     Proposal,
+    ProposalKind,
     ProviderMeta,
     SemanticTarget,
+    ShortText,
     Slug,
     Token,
     ToolEvent,
@@ -325,6 +328,33 @@ def _ground(
     return InvestigationResult(proposal=proposal, plan=plan, evidence_ids=plan.evidence_ids)
 
 
+class GeminiProposal(CanonicalModel):
+    """Model judgment for a compact opening call already executed by the host."""
+
+    kind: ProposalKind
+    trigger_ref: Token | None = None
+    dialog_obs: Token | None = None
+    inside: tuple[KeyboardAction, ...] | None = None
+    dismiss: DismissKey | None = None
+    question: ShortText | None = None
+    candidates: tuple[Token, ...] | None = None
+
+
+def _expand_gemini_proposal(proposal: GeminiProposal, session: BrowserToolSession) -> Proposal:
+    values = proposal.model_dump()
+    if proposal.kind == "plan":
+        opened = _returned(session).get(proposal.dialog_obs)
+        if opened is None or opened.name != TRY_PATH_NAME or proposal.trigger_ref is None:
+            raise _invalid("subject-unverified")
+        before = (KeyboardAction(op="tab_until", ref=proposal.trigger_ref),)
+        for key in ("Enter", "Space"):
+            prefix = TryPathArgs(actions=(*before, KeyboardAction(op="key", key=key)))
+            if opened.validated_args_hash == sha256_canonical(prefix):
+                return Proposal.model_validate(values | {"before": before, "activate": key})
+        raise _invalid("stale-ref")
+    return Proposal.model_validate(values)
+
+
 def _approve_open(session: BrowserToolSession, name: str, args: dict, _approval_id: str) -> bool:
     if name != TRY_PATH_NAME:
         return False
@@ -362,14 +392,24 @@ def _run_attempt(
 
     result = InvestigationResult(reason="invalid-output")
     revision_used = False
+    gemini = validate_sdk_profile_file(profile).provider_id == "gemini"
 
     def review(text: str) -> str | None:
         nonlocal result, revision_used
         if time.monotonic() >= deadline:
             result = InvestigationResult(reason="timeout")
             return None
+        stage = "terminal-json"
         try:
-            proposal = validate_model_json(Proposal, _draft_json(text), max_bytes=8192)
+            payload = _draft_json(text)
+            stage = "proposal-schema"
+            if gemini:
+                compact = validate_model_json(GeminiProposal, payload, max_bytes=8192)
+                stage = "opening-receipt"
+                proposal = _expand_gemini_proposal(compact, session)
+            else:
+                proposal = validate_model_json(Proposal, payload, max_bytes=8192)
+            stage = "grounding"
             result = _ground(proposal, confirmed, session)
             return None
         except (ContractValidationError, ValidationError) as exc:
@@ -377,6 +417,8 @@ def _run_attempt(
                 exc.failure.code if isinstance(exc, ContractValidationError) else "invalid-output"
             )
             result = InvestigationResult(reason=reason)
+            if gemini:
+                send("proposal-check", {"stage": stage, "reason": reason})
         if revision_used:
             return None
         revision_used = True
@@ -425,11 +467,34 @@ def _run_attempt(
                 return True
         return False
 
+    instructions = _INSTRUCTIONS
+    if gemini:
+        start = instructions.index("Keep ref only")
+        stop = instructions.index("Do not dismiss", start)
+        trailer = instructions.index("After the proposal object append")
+        final_note = instructions.index("Never report a verdict.")
+        instructions = (
+            (
+                instructions[:start]
+                + 'try_path takes {"target_ref":"<observed trigger ID>","activation_key":"Enter"}.\n'
+                + instructions[stop:trailer]
+                + instructions[final_note:]
+            )
+            .replace(
+                "Return only Proposal JSON.",
+                "When asked to finalize, use the requested JSON object.",
+            )
+            .replace("before, activate, inside,\ndismiss.", "inside, dismiss.")
+            .replace(
+                "Copy the executed navigation and activation into before and\nactivate.",
+                "The host retrieves navigation and activation from the opening receipt.",
+            )
+        )
     sdk_result = run_sdk_turn(
         profile_path=profile,
-        instructions=_INSTRUCTIONS,
+        instructions=instructions,
         user_message=canonical_json_str(view),
-        output_type=Proposal,
+        output_type=GeminiProposal if gemini else Proposal,
         # Grounded terminal replies get a schema for both the proposal and the SDK trailer.
         strict_response_schema=False,
         revision=review,
@@ -611,7 +676,7 @@ def _supervise(
                             process_groups[pid] = identity
                         elif not data["started"]:
                             process_groups.pop(pid, None)
-                    elif kind in ("sdk", "observation", "wire", "prefix"):
+                    elif kind in ("sdk", "observation", "wire", "prefix", "proposal-check"):
                         run.append_event(event_type=f"exploration.{kind}", payload=data)
                     elif kind == "result":
                         result = validate_model_json(

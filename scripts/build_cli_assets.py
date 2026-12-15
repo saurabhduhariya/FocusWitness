@@ -18,7 +18,11 @@ def main() -> None:
     (resources / "requirements-export.lock").write_bytes(
         (ROOT / "requirements-export.lock").read_bytes()
     )
-    paths = [ROOT / "examples/recorded-run/step-9.1-witness.zip"]
+    paths = [
+        ROOT / "examples/recorded-run/step-9.1-witness.zip",
+        ROOT / "examples/gemini.json",
+        ROOT / "examples/groq.json",
+    ]
     for fixture in FIXTURES:
         paths.extend(sorted((ROOT / "fixtures" / fixture).iterdir()))
     with ZipFile(resources / "cli-assets.zip", "w") as archive:

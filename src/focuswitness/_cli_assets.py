@@ -39,6 +39,13 @@ def _archive() -> ZipFile:
     )
 
 
+def packaged_profile(provider: str) -> bytes:
+    if provider not in ("gemini", "groq"):
+        raise ContractValidationError("Unknown bundled provider", stage="intake")
+    with _archive() as assets:
+        return assets.read(f"examples/{provider}.json")
+
+
 def packaged_fixture(name: str, build_id: str) -> BuildSnapshot:
     if name not in FIXTURE_HASHES:
         raise ContractValidationError("Unknown bundled fixture", stage="intake")

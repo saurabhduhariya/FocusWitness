@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from focuswitness.config import validate_sdk_profile_file
 from focuswitness.contracts import canonical_json_bytes
 from focuswitness.evidence import verify_manifest
 from scripts.check_groq_runtime import load_key
@@ -19,9 +20,19 @@ pytestmark = [pytest.mark.live_model, pytest.mark.browser, pytest.mark.e2e]
 
 
 def _author(tmp_path, case):
-    key = load_key(None) or (load_key(ROOT / ".env") if (ROOT / ".env").is_file() else "")
+    default = "gemini" if os.environ.get("FOCUSWITNESS_PHASE11_LIVE") == "1" else "groq"
+    profile = Path(
+        os.environ.get("FOCUSWITNESS_LIVE_PROFILE", ROOT / f"examples/{default}.json")
+    ).resolve()
+    summary = validate_sdk_profile_file(profile)
+    assert summary.api_key_env is not None
+    key = load_key(None, credential_env=summary.api_key_env) or (
+        load_key(ROOT / ".env", credential_env=summary.api_key_env)
+        if (ROOT / ".env").is_file()
+        else ""
+    )
     if not key:
-        pytest.fail("The authorized Groq credential is not configured")
+        pytest.fail("The selected provider credential is not configured")
     runs = tmp_path / "runs"
     destination = tmp_path / "test_booking.py"
     cmd = [
@@ -31,7 +42,7 @@ def _author(tmp_path, case):
         "author",
         str(case),
         "--profile",
-        "examples/groq.json",
+        str(profile),
         "--max-provider-requests",
         "8",
         "--export-to",
@@ -45,7 +56,7 @@ def _author(tmp_path, case):
         text=True,
         check=False,
         timeout=220,
-        env=os.environ | {"GROQ_API_KEY": key},
+        env=os.environ | {summary.api_key_env: key},
     )
     (manifest,) = runs.glob("*/manifest.json")
     bundle = verify_manifest(manifest.parent)
@@ -65,12 +76,17 @@ def _author(tmp_path, case):
             {
                 name: item.get(name)
                 for name in (
+                    "request_index",
                     "model",
+                    "tool_names",
+                    "response_format_name",
                     "http_status",
                     "rate_limit",
+                    "retry_after_seconds",
                     "provider_error",
                     "prompt_tokens",
                     "completion_tokens",
+                    "total_tokens",
                 )
             }
             for item in wire
@@ -85,6 +101,7 @@ def _author(tmp_path, case):
         "test_hash": bundle.result.state.eligible_artifact_hash,
         "detached_exit_codes": [item["process_rc"] for item in checks],
     }
+    assert all(item["model"] == summary.model_id for item in data["wire"])
     return process, data
 
 

@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites>
+  <testsuite name="first-witness" errors="0" failures="1" skipped="0" tests="1" time="26.147" timestamp="2026-12-15T14:31:42.258711+05:30">
+    <testcase classname="tests.live.test_author_e2e" name="test_live_author_with_denied_publication" time="26.073">
+      <failure message="Live acceptance assertion failed; see the redacted receipt.">tests/live/test_author_e2e.py:122: in test_live_author_with_denied_publication
+E   assert 'INCONCLUSIVE' == 'WITNESSED'</failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="corrected-witness" errors="0" failures="0" skipped="0" tests="1" time="34.826" timestamp="2026-12-15T14:36:27.243971+05:30">
+    <testcase classname="tests.live.test_author_e2e" name="test_live_author_with_denied_publication" time="34.771" />
+  </testsuite>
+  <testsuite name="abstention" errors="0" failures="1" skipped="0" tests="1" time="18.504" timestamp="2026-12-15T14:37:58.832465+05:30">
+    <testcase classname="tests.live.test_author_e2e" name="test_live_author_abstains_on_ambiguous_opener" time="18.441">
+      <failure message="Live acceptance assertion failed; see the redacted receipt.">tests/live/test_author_e2e.py:146: in test_live_author_abstains_on_ambiguous_opener
+E   assert (4 == 3)</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

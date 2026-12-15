@@ -9,18 +9,18 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE = "examples/groq.json"
+PROFILE = "examples/gemini.json"
 
 
-def check_groq() -> None:
+def check_provider() -> None:
     profile = json.loads((ROOT / PROFILE).read_text(encoding="utf-8"))
-    groq = profile["providers"]["groq"]
-    credential = groq["api_key_env"]
-    print(f"INFO Groq model: {groq['model']}")
+    gemini = profile["providers"]["gemini"]
+    credential = gemini["api_key_env"]
+    print(f"INFO Gemini model: {gemini['model']}")
     if os.environ.get(credential, "").strip():
         print(f"INFO {credential} is set; credential and live inference unverified")
     else:
-        print(f"WARN {credential} is missing; required for live Groq inference")
+        print(f"WARN {credential} is missing; required for live Gemini inference")
 
 
 def main() -> int:
@@ -42,7 +42,7 @@ def main() -> int:
         print(f"{'PASS' if passed else 'FAIL'} {name}")
 
     if checks[PROFILE]:
-        check_groq()
+        check_provider()
     if not all(checks.values()):
         return 1
 

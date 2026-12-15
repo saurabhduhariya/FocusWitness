@@ -224,7 +224,7 @@ def confirm(
     run: RunController,
     *,
     supplied_draft: IntentDraft | None = None,
-    allow_fallback: bool = True,
+    allow_fallback: bool = False,
     ask: Callable[[str], str] = input,
     show: Callable[[str], None] = print,
 ) -> ConfirmedIntent | None:

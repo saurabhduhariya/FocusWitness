@@ -53,6 +53,27 @@ def test_author_denials_seal_without_provider_or_project_write(tmp_path, choice)
     assert not output.exists()
 
 
+def test_bundled_gemini_profile_is_selected_before_hosted_consent(tmp_path):
+    run_root = tmp_path / "runs"
+    destination = tmp_path / "unapproved.py"
+    process = invoke(
+        "--run-root",
+        run_root,
+        "author",
+        "examples/booking.json",
+        "--provider",
+        "gemini",
+        "--export-to",
+        destination,
+        stdin="no\n",
+    )
+    assert process.returncode == 6 and "gemini-3.5-flash-lite" in process.stderr
+    (manifest,) = run_root.glob("*/manifest.json")
+    bundle = verify_manifest(manifest.parent)
+    assert bundle.result.state.last_reason == "user-denied"
+    assert bundle.result.metrics.provider_requests is None and not destination.exists()
+
+
 def test_missing_profile_and_json_without_tty_refuse_before_creating_run(tmp_path):
     proc = invoke("author", "examples/booking.json")
     assert proc.returncode == 2

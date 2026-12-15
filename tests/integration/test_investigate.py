@@ -169,6 +169,17 @@ def session(intake):
     )
 
 
+def test_compact_gemini_proposal_expands_only_matching_opening_receipt(session):
+    compact = module.GeminiProposal.model_validate(
+        PROPOSAL.model_dump(exclude={"before", "activate"})
+    )
+    assert module._expand_gemini_proposal(compact, session) == PROPOSAL
+    wrong_target = compact.model_copy(update={"trigger_ref": "c_other"})
+    with pytest.raises(ContractValidationError) as bad:
+        module._expand_gemini_proposal(wrong_target, session)
+    assert bad.value.failure.code == "stale-ref"
+
+
 def test_compile_only_with_current_observations_prefix_and_receipts(intake, session):
     _, _, _, confirmed = intake
     result = module._ground(PROPOSAL, confirmed, session)

@@ -124,7 +124,7 @@ def test_changed_comparisons_reject_swapped_builds_and_wrong_guard(tmp_path, swa
     assert record["reason"] == ("control-mismatch" if swapped else "reference-invalid")
 
 
-def test_evaluate_validates_the_historical_inventory_and_stops_at_dispatch(tmp_path, no_provider):
+def test_evaluate_validates_the_requalified_inventory_and_stops_at_dispatch(tmp_path, no_provider):
     output = tmp_path / "evaluation"
     process, envelope = cli(
         "evaluate",
@@ -140,6 +140,7 @@ def test_evaluate_validates_the_historical_inventory_and_stops_at_dispatch(tmp_p
     )
     assert process.returncode == 7 and envelope["reason"] == "benchmark-engine-unavailable"
     assert envelope["details"]["cases"] == 2 and not output.exists()
+    assert envelope["details"]["grammar_matches_current"] is True
     process, envelope = cli(
         "evaluate", "--manifest", "cases/dev/manifest.json", "--out", output, env=no_provider
     )

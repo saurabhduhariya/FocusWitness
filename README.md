@@ -33,9 +33,9 @@ uv run --no-sync pytest -q tests/integration/test_preflight.py
 
 Optional Fish activation uses `source .venv/bin/activate.fish`. Run `deactivate` to leave the environment. Keep `PLAYWRIGHT_BROWSERS_PATH` set in any terminal running browser checks against the project-local browser installation.
 
-The setup tests and CI workflow use a disposable Chromium context and an in-memory page. They require no API key or model. Live SDK checks default to Groq GPT-OSS 120B. With explicit consent, each HTTP 429 can move the turn to the next model in order, Qwen 3.8 27B and then GPT-OSS 20B. The retry keeps the original request and time limits. [GPT-OSS 120B profile](examples/groq.json) · [Qwen profile](examples/groq-qwen.json) · [GPT-OSS 20B profile](examples/groq-gpt-oss-20b.json) · [Credential setup](docs/planning/MANUAL_SETUP.md)
+The setup tests and CI workflow use a disposable Chromium context and an in-memory page. They require no API key or model. Gemini 3.5 Flash-Lite is the primary hosted profile. Use a Gemini Developer API project without billing for free-tier inference. Select Groq GPT-OSS 120B explicitly as a backup. Each CLI run uses one provider and model. [Gemini profile](examples/gemini.json) · [Groq profile](examples/groq.json) · [Provider details](docs/planning/OPENMINION.md#phase-11-gemini-integration)
 
-The Phase 5 and Phase 6 live suites default to automatic selection. Set `FOCUSWITNESS_PHASE5_MODEL` or `FOCUSWITNESS_PHASE6_MODEL` to `primary`, `qwen`, or `20b` to qualify one model. Enable only the suite you are running with `FOCUSWITNESS_PHASE5_LIVE=1` or `FOCUSWITNESS_PHASE6_LIVE=1` and select `-m live_model`.
+The historical Phase 5 and Phase 6 Groq probes support automatic selection. Set `FOCUSWITNESS_PHASE5_MODEL` or `FOCUSWITNESS_PHASE6_MODEL` to `primary`, `qwen`, or `20b` to qualify one model. Enable only the suite you are running with `FOCUSWITNESS_PHASE5_LIVE=1` or `FOCUSWITNESS_PHASE6_LIVE=1` and select `-m live_model`.
 
 ## Offline CLI
 
@@ -56,10 +56,10 @@ uv run --no-sync focuswitness check-export examples/recorded-run --shuffle-rows
 
 ## Live authoring and export
 
-Load the selected Groq credential through your terminal or secret manager. The booking example uses the reviewed bundled fixtures and supplies intent fields for you to confirm. The model still has to discover and propose the keyboard path.
+Load `GEMINI_API_KEY` from your terminal or secret manager. The explicitly opted-in qualification test can read the key from the ignored root `.env` file. The booking example uses the reviewed bundled fixtures and supplies intent fields for you to confirm. The model still has to discover and propose the keyboard path.
 
 ```fish
-uv run --no-sync focuswitness author examples/booking.json --profile examples/groq.json
+uv run --no-sync focuswitness author examples/booking.json --provider gemini --max-provider-requests 8
 uv run --no-sync focuswitness export examples/recorded-run --to ./tests/test_booking_focus.py
 ```
 

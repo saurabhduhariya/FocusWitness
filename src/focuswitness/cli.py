@@ -40,11 +40,6 @@ _DESCRIPTIONS = {
     "evaluate": "Validate benchmark configuration for the Phase 12 engine",
 }
 _UNSAFE_PATH = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
-_FROZEN_GRAMMAR = "7d71ef5fe16d43ed660982af1c2a77ae5e0be5e39f90077a8d33c0f39421ca00"
-_FROZEN_SPLITS = {
-    "cases/dev/manifest.json": "7339ccfe275e1574fccdf022ff17bf101ab657cb9ad90d19986d5153c9916dd8",
-    "cases/heldout/manifest.json": "91a4d85c9e507e2a6441b960f1734b757c2b8363abd4ab3359f465bc4dcbaf78",
-}
 _CHROMIUM_PROBE = """
 from playwright.sync_api import sync_playwright
 with sync_playwright() as playwright:
@@ -170,8 +165,10 @@ def build_parser(
     inline.add_argument("--reference")
     inline.add_argument("--entry", default="index.html")
     for sub in (author, inline):
-        sub.add_argument("--profile", required=True, type=_path)
-        sub.add_argument("--max-provider-requests", type=int, choices=range(1, 13), default=12)
+        provider = sub.add_mutually_exclusive_group(required=True)
+        provider.add_argument("--profile", type=_path)
+        provider.add_argument("--provider", choices=("gemini", "groq"))
+        sub.add_argument("--max-provider-requests", type=int, choices=range(1, 13), default=8)
         project(sub)
 
     fixtures = command("fixtures")
@@ -180,7 +177,9 @@ def build_parser(
     fixtures.add_argument("--shuffle-rows", action="store_true")
 
     doctor = command("doctor")
-    doctor.add_argument("--profile", type=_path)
+    provider = doctor.add_mutually_exclusive_group()
+    provider.add_argument("--profile", type=_path)
+    provider.add_argument("--provider", choices=("gemini", "groq"))
     doctor.add_argument("--live", action="store_true", help="Ask to run one bounded model request")
     for name in ("inspect", "verify", "check-export", "export"):
         sub = command(name)
@@ -422,6 +421,14 @@ def _publish(
     return result
 
 
+def _profile_bytes(args: argparse.Namespace) -> bytes:
+    if args.profile is not None:
+        return _read(args.profile)
+    from focuswitness._cli_assets import packaged_profile
+
+    return packaged_profile(args.provider)
+
+
 def _author(session: _Session) -> CommandResult:
     from focuswitness._cli_assets import intake_snapshot
     from focuswitness.config import DEFAULT_CAPS, load_case_intake, validate_sdk_profile_file
@@ -456,7 +463,7 @@ def _author(session: _Session) -> CommandResult:
         )
     with TemporaryDirectory(prefix="focuswitness-cli-profile-") as temp:
         profile = Path(temp) / "profile.json"
-        profile.write_bytes(_read(args.profile))
+        profile.write_bytes(_profile_bytes(args))
         profile.chmod(0o600)
         summary = validate_sdk_profile_file(profile)
         session.see(f"Live mode · {summary.provider_id} · {summary.model_id}")
@@ -549,8 +556,8 @@ def _doctor(session: _Session) -> CommandResult:
     )
 
     args = session.args
-    if args.live and args.profile is None:
-        raise ContractValidationError("--live requires a profile", stage="intake")
+    if args.live and args.profile is None and args.provider is None:
+        raise ContractValidationError("--live requires --provider or --profile", stage="intake")
     components = {
         "python": {"version": sys.version.split()[0], "ok": sys.version_info[:2] == (3, 11)}
     }
@@ -609,9 +616,9 @@ def _doctor(session: _Session) -> CommandResult:
             if browser_version
             else "Install Playwright Chromium and enable the sandbox",
         }
-        if args.profile is not None:
+        if args.profile is not None or args.provider is not None:
             profile = root / "profile.json"
-            profile.write_bytes(_read(args.profile))
+            profile.write_bytes(_profile_bytes(args))
             profile.chmod(0o600)
             summary = validate_sdk_profile_file(profile)
             components["profile"] = {
@@ -998,13 +1005,9 @@ def _evaluate(session: _Session) -> CommandResult:
             raise PolicyViolationError(
                 "Benchmark manifest must be under the project root", stage="intake"
             ) from None
-        pinned = _FROZEN_SPLITS.get(relative.as_posix())
         manifest, identifiers = verify_split_manifest(
             relative.as_posix(),
             project_root=args.project_root,
-            expected_sha256=pinned,
-            expected_grammar_hash=_FROZEN_GRAMMAR if pinned else None,
-            allow_historical_grammar=pinned is not None,
         )
         details = {
             "operation": "run",

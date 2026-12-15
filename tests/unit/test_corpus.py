@@ -215,8 +215,19 @@ def test_heldout_fixtures_contain_no_fault_markers_and_match_hand_truth() -> Non
     receipt_path = REPO_ROOT / "evidence" / "fixtures" / "step-3.2-corpus-truth.json"
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     freeze = json.loads((REPO_ROOT / "cases" / "corpus_freeze.json").read_text(encoding="utf-8"))
-    assert receipt["freeze_hash"] == freeze["freeze_hash"]
-    assert receipt["grammar_hash"] == freeze["grammar_hash"]
+    history = REPO_ROOT / "evidence/phase-11/corpus-v1"
+    previous = json.loads((history / "freeze.json").read_bytes())
+    assert receipt["freeze_hash"] == previous["freeze_hash"]
+    assert receipt["grammar_hash"] == previous["grammar_hash"]
+    assert freeze["corpus_version"] == "corpus-v2"
+    for split in ("dev", "heldout"):
+        original = (history / f"{split}.json").read_bytes()
+        current = (REPO_ROOT / "cases" / split / "manifest.json").read_bytes()
+        assert hashlib.sha256(original).hexdigest() == previous[f"{split}_manifest_sha256"]
+        historic_parts = validate_model_json(SplitManifest, original)
+        current_parts = validate_model_json(SplitManifest, current)
+        assert current_parts.cases == historic_parts.cases
+        assert current_parts.digests == historic_parts.digests
     assert receipt["seed"] == freeze["seed"]
     assert len(receipt["cases"]) == 8
 

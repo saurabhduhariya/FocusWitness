@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from focuswitness import intent, sdk
-from focuswitness.config import GROQ_MODEL_ORDER
+from focuswitness.config import GROQ_PRIMARY_MODEL
 from focuswitness.contracts import Anchor, BuildRef, CaseSpec, IntentDraft, canonical_json_bytes
 from focuswitness.errors import (
     IntegrityError,
@@ -140,7 +140,7 @@ def test_edit_and_confirm_records_exact_alternative_and_refuses_mutation(tmp_pat
     assert path.stat().st_mode & 0o777 == 0o600
     assert intent.load_confirmed(CASE, run) == record
     assert load_events(run.run_dir)[0][-1].actor == "human"
-    assert load_events(run.run_dir)[0][2].payload["models"] == GROQ_MODEL_ORDER
+    assert load_events(run.run_dir)[0][2].payload["models"] == (GROQ_PRIMARY_MODEL,)
     with pytest.raises(ValidationError):
         record.expected.subject.name = "Other"
     with pytest.raises(ValidationError):

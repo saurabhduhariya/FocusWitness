@@ -46,6 +46,10 @@ from focuswitness.errors import (
     SecretDetectedError,
 )
 
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+
 GROQ_PRIMARY_MODEL = "openai/gpt-oss-120b"
 GROQ_FALLBACK_MODEL = "qwen/qwen3.8-27b"
 GROQ_TERTIARY_MODEL = "openai/gpt-oss-20b"
@@ -213,14 +217,16 @@ _DISALLOWED_SECRET_KEYS = frozenset(
         "password",
         "passwd",
         "groq_api_key",
+        "gemini_api_key",
         "openai_api_key",
     }
 )
 
 _SECRET_STRING_PATTERNS = (
     re.compile(r"(?<![A-Za-z0-9])(?:gsk_|sk-)[A-Za-z0-9_-]{10,}"),
+    re.compile(r"(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"),
     re.compile(r"Bearer\s+[A-Za-z0-9._-]{10,}", re.IGNORECASE),
-    re.compile(r"(?:GROQ_API_KEY|OPENAI_API_KEY)\s*=", re.IGNORECASE),
+    re.compile(r"(?:GROQ_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY)\s*=", re.IGNORECASE),
     re.compile(r"https?://[^/\s:@]+:[^@\s]+@", re.IGNORECASE),
 )
 
@@ -403,6 +409,14 @@ def validate_sdk_profile_file(path: Path) -> SdkProfileSummary:
         conn = agent_cfg["model_connections"].get(provider_id)
         if isinstance(conn, dict) and isinstance(conn.get("provider_config_overrides"), dict):
             api_key_env = conn["provider_config_overrides"].get("api_key_env")
+
+    if provider_id == "gemini" and (
+        model_id != GEMINI_MODEL
+        or api_key_env != "GEMINI_API_KEY"
+        or prov_cfg.get("base_url") != GEMINI_BASE_URL
+        or prov_cfg.get("tool_call_strategy") != "native"
+    ):
+        raise PolicyViolationError("Gemini profile is outside approved scope", stage="intake")
 
     try:
         return SdkProfileSummary(
