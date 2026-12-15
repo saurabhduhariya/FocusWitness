@@ -2,6 +2,35 @@
 
 Phase 12 compares regression authoring on corpus v2. The hosted profile is Gemini `gemini-3.5-flash-lite` in `examples/gemini.json`. This replaces the Groq profile named in the historical work order. The operator authorized entering Phase 12 with the Step 5.2 Groq matrix and Step 6.2 hidden-Cancel live case still outstanding. [Phase 11 handoff](../evidence/phase-11/gemini-recovery.md#earlier-live-gates)
 
+## Held-out results
+
+**NO-GO for Phase 13.** All 24 scheduled attempts have terminal ledger rows and zero remain unrun. Ten matched the independent oracle and 14 were unsuccessful. Four evidence seals failed and one attempt was interrupted. The five affected rows remain in their assigned denominators and carry no witness credit. The remaining 19 attempts sealed. [Frozen ledger](../evidence/phase-12/heldout-r1/attempts.jsonl) · [All case outcomes](../evidence/phase-12/heldout-r1/summary.md)
+
+| Original layout | A · deterministic | B · one-shot Gemini | C · interactive Gemini |
+|---|---:|---:|---:|
+| Correct disposition | 4/6 | 1/6 | 0/6 |
+| Positive recall | 2/3 | 1/3 | 0/3 |
+| Target accuracy | 3/5 | 1/5 | 2/5 |
+| Paired discrimination | 3/4 | 1/4 | 0/4 |
+| False witnesses on negatives | 0/3 | 0/3 | 0/3 |
+| Wrong-target witnesses | 0 | 0 | 0 |
+| Correct ambiguity abstention | 1/1 | 0/1 | 0/1 |
+| Correct unreachable disposition | 0/1 | 0/1 | 0/1 |
+| Correct clean disposition | 1/1 | 0/1 | 0/1 |
+| Portable test yield per positive | 2/3 | 1/3 | 0/3 |
+| Same bytes certified on reordered pair | 2/2 | 1/1 | 0 eligible |
+
+Arm A produced the most correct outcomes and portable tests in this batch, with no provider calls. Its separate reordered authoring runs matched 5/6 expectations, selected 4/5 eligible targets, correctly handled the unreachable dialog, and recorded 0/3 false witnesses on negatives. The B witness used one tool-free model request for the alternate-dismissal case. C reached the correct control in the alternate-dismissal and crowded clean cases using both browser tools. HTTP 503 ended those investigations before they produced certifiable decisions. On the ambiguous case C completed observation before HTTP 503. The results capture both authoring and operational failures. One repetition per model arm limits conclusions about run-to-run variability. The batch provides no evidence of interactive-arm superiority. [Independent audit](../evidence/phase-12/heldout-r1/audit.json)
+
+| Arm | HTTP receipts | Input tokens observed | Output tokens observed | Thinking tokens observed | Median end-to-end, range |
+|---|---:|---:|---:|---:|---:|
+| A original | 0 | 0 | 0 | 0 | 17.79 s, 1.08–28.07 s (4 measured) |
+| B | 2 | 2,703 | 67 | 0 | 180.27 s, 6.11–180.33 s (5 measured) |
+| C | 12 | 23,588 | 652 | 0 | 88.38 s, 29.94–182.04 s (5 measured) |
+| A reordered | 0 | 0 | 0 | 0 | 8.08 s, 1.43–15.65 s (5 measured) |
+
+The ledger spans 26 min 36 s from first claim to last terminal row. Ten HTTP 200 receipts carry 26,291 input and 719 output tokens, or 27,010 total. Four HTTP 503 receipts carry no token counts. The five model timeouts and two workspace-cancelled model trials carry no HTTP receipt. The provider-side totals for those trials are unknown. There was no recorded HTTP 429 or retry metadata. The schedule remained within its 54-request bound and used the operator's billing-disabled project. Latencies include pacing, timeout handling and browser work through certification when applicable. Timing distributions omit attempts with no measured end-to-end value. [Audit and reconciliation](../evidence/phase-12/README.md#step-122-audit-and-gate)
+
 ## Fairness and scoring
 
 | Arm | Input and permitted authoring |
@@ -18,9 +47,9 @@ Every claim and terminal attempt row is appended and linked to the preceding row
 
 ## Prospectively reduced held-out protocol
 
-The historical protocol has 48 investigations, comprising 12 A runs, 18 B runs and 18 C runs. The proposed reduced protocol retains all six cases, both A layouts and both model arms, using one B and one C repetition per case. The reduction is prospective and preserves the positives and all controls. It reduces estimates of run-to-run variability. Seed 17 fixes a reproducible case/repetition order, with alternating B/C order inside the blocks.
+The historical protocol has 48 investigations, comprising 12 A runs, 18 B runs and 18 C runs. The operator approved the prospectively reduced protocol with all six cases, both A layouts and both model arms, using one B and one C repetition per case. One repetition provides no within-case estimate of run-to-run variability for either model arm. Seed 17 fixes the case order with alternating B/C order inside the blocks. [Prospective schedule](../evidence/phase-12/heldout-schedule.json)
 
-| Budget | Full 3 repetitions | Proposed 1 repetition |
+| Budget | Full 3 repetitions | Approved 1 repetition |
 |---|---:|---:|
 | Scheduled investigations | 48 | 24 |
 | Model-backed investigations | 36 | 12 |
@@ -36,11 +65,11 @@ The historical protocol has 48 investigations, comprising 12 A runs, 18 B runs a
 
 The estimates use one B request at roughly 2,500 input and 200 output-plus-thinking tokens, and six C requests totaling roughly 17,000 input and 600 output-plus-thinking tokens. Phase 11 recorded four requests, 10,219 input tokens and 286 completion-plus-thinking tokens for abstention, and seven requests, 19,031 input tokens and 694 completion-plus-thinking tokens for a witness. The original receipts combine output and thinking, so they do not support separate estimates for those components. The benchmark captures thinking usage separately when the provider supplies it. Actual prompt tokens vary with the number of observations and the SDK history. [Witness receipt](../evidence/phase-11/gemini-live-witness-02.json) · [Abstention receipt](../evidence/phase-11/gemini-live-abstention-03.json)
 
-Reserve up to 54 remaining daily requests for the proposed single-day run, with at least 4 RPM and roughly 20,000 input TPM at the chosen pacing. If the project has a daily token quota, reserve roughly 122,000 estimated tokens plus headroom for up to 54 requests; around 270,000 total is a conservative planning allowance based on 4,200 input tokens per request plus the output cap. The full design would require up to 162 remaining daily requests at the same pacing. Project limits and available capacity come from the operator's AI Studio project. Use the existing billing-disabled project only. [Gemini API limits](https://ai.google.dev/gemini-api/docs/rate-limits) · [Gemini Flash-Lite pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite)
+The single-day plan reserved up to 54 remaining daily requests, with at least 4 RPM and roughly 20,000 input TPM at the chosen pacing. The operator reported a 20 RPM limit and authorized only the billing-disabled project. The planning allowance was roughly 122,000 estimated tokens plus headroom for up to 54 requests. Around 270,000 total tokens allows for 4,200 input tokens per request plus the output cap. The full design would require up to 162 remaining daily requests at the same pacing. [Gemini API limits](https://ai.google.dev/gemini-api/docs/rate-limits) · [Gemini Flash-Lite pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite)
 
 ## Reproduction
 
-From the checkout, use the locked runtime, local Chromium, and the validated export-only interpreter.
+The commands below record how the development benchmark and prospective schedule were prepared. To verify the live results, use the archived schedule and receipts described in the evidence report. The locked runtime, local Chromium and validated export-only interpreter were used for execution. [Recorded evidence and reproduction](../evidence/phase-12/README.md)
 
 ```bash
 export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
