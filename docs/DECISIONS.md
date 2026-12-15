@@ -59,3 +59,9 @@
 - Step 9.1 seals the private run once. The manifest is the last durable name, and the reader checks one bounded byte snapshot against the ordered state transitions. Share the explicit public projection for ordinary runs. The bundled example was manually reviewed and uses synthetic booking inputs. Missing usage stays null. [Evidence verification](../evidence/phase-9/step-9.1.md)
 
 - Step 9.2 pins the approved destination with directory file descriptors and journals the decision alongside the sealed run. Linux `O_TMPFILE` gives the publisher a private inode with no staging pathname. Linking it from an open descriptor creates one destination name atomically without replacement. Recovery records the hash and inode it finds and never republishes from an old approval. [Publication verification](../evidence/phase-9/step-9.2.md)
+
+- Phase 10 packages the reviewed fixtures and recorded example as read-only resources. The fixture registry maps active local fixture URLs back to those trusted bytes. Recorded replay starts a new private run, freezes the carried-forward expectation and binds the authorized build hashes again. Export checks compare the historical test to trusted regeneration before launching any browser.
+
+- The Phase 10 benchmark boundary can inspect the exact historical split manifests by their pinned hashes. Its JSON output discloses grammar drift. The strict corpus freeze still requires the current grammar for scored work. Phase 12 owns the scoring engine and requalification of the affected manifests.
+
+- The live authoring trial reached the initial browser observation but did not reach a grounded opening prefix. The second trial's repeated HTTP 400 `tool_use_failed` responses exhausted its request cap. The SDK now stops further requests after that error in the same turn. HTTP 429 retains the existing consented fallback order. [Live trial and mock transport verification](../evidence/phase-10/step-10.1.md)

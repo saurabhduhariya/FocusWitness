@@ -128,6 +128,7 @@ def _control_json_response(payload: dict[str, Any], reply_text: str) -> dict[str
         ((429, 429, 200), 3, 2, None, 2),
         ((401, 200, 200), 3, 8, None, 1),
         ((429, 401, 200), 3, 8, None, 2),
+        ((400, 200, 200), 3, 8, None, 1),
     ],
 )
 def test_groq_fallback_retries_only_a_consented_rate_limited_request(
@@ -153,9 +154,8 @@ def test_groq_fallback_retries_only_a_consented_rate_limited_request(
         status = statuses[GROQ_MODEL_ORDER.index(model)]
         headers = {"x-request-id": f"synthetic-{len(sent)}"}
         if status != 200:
-            return httpx.Response(
-                status, request=request, headers=headers, json={"error": {"message": "TPD"}}
-            )
+            error = {"code": "tool_use_failed"} if status == 400 else {"message": "TPD"}
+            return httpx.Response(status, request=request, headers=headers, json={"error": error})
         response = _control_json_response(payload, reply) or {
             "choices": [
                 {
@@ -197,6 +197,8 @@ def test_groq_fallback_retries_only_a_consented_rate_limited_request(
         statuses[GROQ_MODEL_ORDER.index(p["model"])] for p in sent
     ]
     assert all(capture.request_id_sha256 for capture in captures)
+    if statuses[0] == 400:
+        assert len(sent) == 1 and captures[0].provider_error == "tool_use_failed"
     for index in range(1, attempted_count):
         assert sent[index] == {**sent[index - 1], "model": GROQ_MODEL_ORDER[index]}
     assert len(sent) <= request_cap

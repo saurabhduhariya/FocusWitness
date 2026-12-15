@@ -1,0 +1,294 @@
+{
+  "schema_version": 1,
+  "mode": "real CLI replay, sandboxed Chromium, detached pytest",
+  "results": {
+    "verify": {
+      "run_id": "06267e9e-889d-472e-96e9-d92c94e38a9d",
+      "parent_run": "58a3ecc4-7459-4112-9347-fabcceac46f3",
+      "mode": "replay",
+      "verdict": "WITNESSED",
+      "reason": "candidate-only-failure",
+      "provider_requests": null,
+      "candidate": {
+        "actual": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Alpha"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "expected": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "opened_and_closed": true,
+        "reason": "wrong-focus",
+        "stage": "final",
+        "status": "FOCUS_MISMATCH"
+      },
+      "reference": {
+        "actual": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "expected": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "opened_and_closed": true,
+        "reason": "focus-restored",
+        "stage": "final",
+        "status": "PASS"
+      },
+      "checks": [
+        {
+          "build_hash": "65a21a060d04b73694ced3fa3d5bc592c1596a1aca49e47238cce4611354c5f0",
+          "diagnostic": "wrong-focus",
+          "outcome": "focus-fail",
+          "rc": 1,
+          "stage": "final"
+        },
+        {
+          "build_hash": "65a21a060d04b73694ced3fa3d5bc592c1596a1aca49e47238cce4611354c5f0",
+          "diagnostic": "wrong-focus",
+          "outcome": "focus-fail",
+          "rc": 1,
+          "stage": "final"
+        },
+        {
+          "build_hash": "65a21a060d04b73694ced3fa3d5bc592c1596a1aca49e47238cce4611354c5f0",
+          "diagnostic": "wrong-focus",
+          "outcome": "focus-fail",
+          "rc": 1,
+          "stage": "final"
+        },
+        {
+          "build_hash": "6fdc2ff8bea7dbf507f1c413054a64c59e237d5a434c275684cdab6b8029eb0e",
+          "diagnostic": "ok",
+          "outcome": "pass",
+          "rc": 0,
+          "stage": "final"
+        },
+        {
+          "build_hash": "6fdc2ff8bea7dbf507f1c413054a64c59e237d5a434c275684cdab6b8029eb0e",
+          "diagnostic": "ok",
+          "outcome": "pass",
+          "rc": 0,
+          "stage": "final"
+        },
+        {
+          "build_hash": "6fdc2ff8bea7dbf507f1c413054a64c59e237d5a434c275684cdab6b8029eb0e",
+          "diagnostic": "ok",
+          "outcome": "pass",
+          "rc": 0,
+          "stage": "final"
+        }
+      ],
+      "artifact_hash": "533c20900d079bd697d6053531048157648760c542a68ef756c30f91ccb7e3ce"
+    },
+    "check-export-shuffle": {
+      "run_id": "094a2f1e-7ecb-401d-b82b-b1119dc76135",
+      "parent_run": "58a3ecc4-7459-4112-9347-fabcceac46f3",
+      "mode": "replay",
+      "verdict": "WITNESSED",
+      "reason": "candidate-only-failure",
+      "provider_requests": null,
+      "candidate": {
+        "actual": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Alpha"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "expected": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "opened_and_closed": true,
+        "reason": "wrong-focus",
+        "stage": "final",
+        "status": "FOCUS_MISMATCH"
+      },
+      "reference": {
+        "actual": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "expected": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "opened_and_closed": true,
+        "reason": "focus-restored",
+        "stage": "final",
+        "status": "PASS"
+      },
+      "checks": [
+        {
+          "build_hash": "d00c2ef44bbf4f6c2b1789fed7e78a50bdb2302987349d2b7060de72532296b8",
+          "diagnostic": "wrong-focus",
+          "outcome": "focus-fail",
+          "rc": 1,
+          "stage": "final"
+        },
+        {
+          "build_hash": "d00c2ef44bbf4f6c2b1789fed7e78a50bdb2302987349d2b7060de72532296b8",
+          "diagnostic": "wrong-focus",
+          "outcome": "focus-fail",
+          "rc": 1,
+          "stage": "final"
+        },
+        {
+          "build_hash": "d00c2ef44bbf4f6c2b1789fed7e78a50bdb2302987349d2b7060de72532296b8",
+          "diagnostic": "wrong-focus",
+          "outcome": "focus-fail",
+          "rc": 1,
+          "stage": "final"
+        },
+        {
+          "build_hash": "b882df6532e05cfcd594ff8c624914232c192625492574739ee1f0632c6b223d",
+          "diagnostic": "ok",
+          "outcome": "pass",
+          "rc": 0,
+          "stage": "final"
+        },
+        {
+          "build_hash": "b882df6532e05cfcd594ff8c624914232c192625492574739ee1f0632c6b223d",
+          "diagnostic": "ok",
+          "outcome": "pass",
+          "rc": 0,
+          "stage": "final"
+        },
+        {
+          "build_hash": "b882df6532e05cfcd594ff8c624914232c192625492574739ee1f0632c6b223d",
+          "diagnostic": "ok",
+          "outcome": "pass",
+          "rc": 0,
+          "stage": "final"
+        }
+      ],
+      "artifact_hash": "533c20900d079bd697d6053531048157648760c542a68ef756c30f91ccb7e3ce"
+    },
+    "swapped": {
+      "run_id": "d66bcf2e-4411-4c9a-b168-d222ea5a990d",
+      "parent_run": "58a3ecc4-7459-4112-9347-fabcceac46f3",
+      "mode": "replay",
+      "verdict": "INCONCLUSIVE",
+      "reason": "control-mismatch",
+      "provider_requests": null,
+      "candidate": {
+        "actual": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "expected": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "opened_and_closed": true,
+        "reason": "focus-restored",
+        "stage": "final",
+        "status": "PASS"
+      },
+      "reference": {
+        "actual": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Alpha"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "expected": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "opened_and_closed": true,
+        "reason": "wrong-focus",
+        "stage": "final",
+        "status": "FOCUS_MISMATCH"
+      },
+      "checks": [],
+      "artifact_hash": null
+    },
+    "wrong-reference-guard": {
+      "run_id": "fd018924-074b-4c42-88ad-ca62ba78d16c",
+      "parent_run": "58a3ecc4-7459-4112-9347-fabcceac46f3",
+      "mode": "replay",
+      "verdict": "INCONCLUSIVE",
+      "reason": "reference-invalid",
+      "provider_requests": null,
+      "candidate": {
+        "actual": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Alpha"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "expected": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Delta"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "opened_and_closed": true,
+        "reason": "wrong-focus",
+        "stage": "final",
+        "status": "FOCUS_MISMATCH"
+      },
+      "reference": {
+        "actual": null,
+        "expected": null,
+        "opened_and_closed": false,
+        "reason": "dialog-not-open",
+        "stage": "open",
+        "status": "UNREACHED"
+      },
+      "checks": [],
+      "artifact_hash": null
+    }
+  }
+}

@@ -104,6 +104,7 @@ def draft(
     *,
     authorized_models: tuple[str, ...],
     wire_observer: Callable[[WireRequestCapture], None] | None = None,
+    max_provider_requests: int = 6,
 ) -> tuple[IntentDraft, str]:
     """Run one tool-free typed turn and return the validated draft and actual model ID."""
     summary = validate_sdk_profile_file(profile)
@@ -120,7 +121,7 @@ def draft(
         user_message=json.dumps({"report": report}, ensure_ascii=True),
         output_type=IntentDraft,
         timeout_seconds=30,
-        max_provider_requests=6,
+        max_provider_requests=max_provider_requests,
         max_completion_tokens=512,
         live=True,
         authorized_models=authorized_models,
@@ -269,15 +270,31 @@ def confirm(
                 },
             )
             if supplied_draft is None:
+                last_status = None
+
+                def record_wire(receipt: WireRequestCapture) -> None:
+                    nonlocal last_status
+                    last_status = receipt.http_status
+                    run.append_event(
+                        event_type="intent.wire", payload=receipt.model_dump(mode="json")
+                    )
+
                 try:
                     supplied_draft, selected_model = draft(
-                        case.report, profile, authorized_models=models
+                        case.report, profile, authorized_models=models, wire_observer=record_wire
                     )
                 except (SdkBoundaryError, ContractValidationError):
+                    if last_status == 429:
+                        raise
                     show("Hosted extraction failed. Manual entry form.")
                     supplied_draft = IntentDraft()
             expected = _review(supplied_draft, ask, show)
-    except (EOFError, KeyboardInterrupt):
+    except KeyboardInterrupt:
+        run.apply_transition(
+            state.revision, CancelInvestigationEvent(actor="human", reason="user-cancelled")
+        )
+        return None
+    except EOFError:
         expected = None
 
     if expected is None:

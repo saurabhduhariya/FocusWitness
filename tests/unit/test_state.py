@@ -1229,22 +1229,19 @@ def test_cli_help_json_and_usage_errors(tmp_path: Path) -> None:
     ):
         assert cmd in proc.stdout
 
-    # Unimplemented subcommand in --json mode emits one clean JSON envelope to stdout, rc=7
+    # The deferred benchmark engine gives a typed nonzero response after parsing.
     out = io.StringIO()
     err = io.StringIO()
-    rc = cli.main(["--json", "--run-root", str(tmp_path), "doctor"], stdout=out, stderr=err)
+    (tmp_path / "protocol.json").write_text('{"schema_version":1}')
+    (tmp_path / "attempts.jsonl").write_bytes(b"")
+    rc = cli.main(["--json", "evaluate", "--summarize", str(tmp_path)], stdout=out, stderr=err)
     assert rc == 7
     assert err.getvalue() == ""
     envelope = json.loads(out.getvalue())
-    assert envelope == {
-        "schema_version": 1,
-        "mode": "doctor",
-        "run_id": None,
-        "status": "FAILED",
-        "reason": "not-implemented",
-        "paths": {"run_root": str(tmp_path)},
-        "verdict": None,
-    }
+    assert envelope["mode"] == "evaluate"
+    assert envelope["status"] == "UNAVAILABLE"
+    assert envelope["reason"] == "benchmark-engine-unavailable"
+    assert envelope["details"]["attempts"] == 0
 
     # Missing subcommand returns usage error 2
     out2 = io.StringIO()

@@ -1002,6 +1002,7 @@ class VerifiedBundle:
     manifest: EvidenceManifest
     result: RunResult
     files: Mapping[str, bytes]
+    events: tuple[EvidenceEvent, ...]
 
 
 def _versions() -> ToolVersions:
@@ -1078,7 +1079,9 @@ def _telemetry(
         if sdk.get("provider_meta") is not None
         else None
     )
-    wires = [event.payload for event in events if event.event_type == "exploration.wire"]
+    wires = [
+        event.payload for event in events if event.event_type in ("intent.wire", "exploration.wire")
+    ]
 
     def total(key: str) -> int | None:
         values = [wire.get(key) for wire in wires]
@@ -1352,7 +1355,7 @@ def verify_manifest(run_dir: Path) -> VerifiedBundle:
             result = _read_model(RunResult, files[_RESULT])
             if result != expected or provider != manifest.provider:
                 raise ValueError("Result or provider disagrees with sealed records")
-            return VerifiedBundle(manifest, result, MappingProxyType(files))
+            return VerifiedBundle(manifest, result, MappingProxyType(files), tuple(events))
     except FileNotFoundError as exc:
         raise IntegrityError("Run evidence is incomplete", stage="evidence") from exc
     except (OSError, ValueError, KeyError, TypeError, FocusWitnessError) as exc:

@@ -273,11 +273,13 @@ class SnapshotHttpServer:
         registry: StaticServerRegistry | None = None,
         role: ServerRole = "standalone",
         allow_inline_assets: bool = False,
+        port: int = 0,
     ) -> None:
         snapshot.verify_integrity()
         self.snapshot = snapshot
         self.registry = registry
         self.role = role
+        self.port = port
         self.csp_header = build_csp_header(allow_inline_assets=allow_inline_assets)
         self._records: list[ServerRequestRecord] = []
         self._records_lock = threading.Lock()
@@ -318,7 +320,7 @@ class SnapshotHttpServer:
             records=self._records,
             records_lock=self._records_lock,
         )
-        httpd = _BoundedLoopbackHTTPServer(("127.0.0.1", 0), handler)
+        httpd = _BoundedLoopbackHTTPServer(("127.0.0.1", self.port), handler)
         host, port = httpd.server_address
         origin = f"http://{host}:{port}"
         thread = threading.Thread(

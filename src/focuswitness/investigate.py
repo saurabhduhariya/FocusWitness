@@ -354,6 +354,7 @@ def _run_attempt(
     authorized_models: tuple[str, ...],
     transport: Callable | None,
     send: Callable,
+    max_provider_requests: int = 12,
 ) -> InvestigationResult:
     from pydantic import ValidationError
 
@@ -443,7 +444,7 @@ def _run_attempt(
         authorized_models=authorized_models if transport is None else None,
         live=transport is None,
         transport=transport,
-        max_provider_requests=12,
+        max_provider_requests=max_provider_requests,
         max_completion_tokens=768,
         record_denials_in_session=True,
     )
@@ -506,6 +507,7 @@ def _worker(
     deadline: float,
     authorized_models: tuple[str, ...],
     transport: Callable | None,
+    max_provider_requests: int = 12,
 ) -> None:
     tempfile.tempdir = workdir
     lock = threading.Lock()
@@ -529,7 +531,15 @@ def _worker(
                 ),
             ) as session:
                 result = _run_attempt(
-                    session, view, confirmed, profile, deadline, authorized_models, transport, send
+                    session,
+                    view,
+                    confirmed,
+                    profile,
+                    deadline,
+                    authorized_models,
+                    transport,
+                    send,
+                    max_provider_requests,
                 )
         send("result", result.model_dump(mode="json"))
     except FocusWitnessError as exc:
@@ -647,10 +657,15 @@ def investigate(
     profile: Path,
     cancel_event: threading.Event | None = None,
     transport: Callable | None = None,
+    max_provider_requests: int = 12,
 ) -> InvestigationResult:
     """Explore one authorized candidate until the absolute monotonic deadline."""
     if not math.isfinite(deadline):
         raise ContractValidationError("Investigation deadline must be finite", stage="explore")
+    if type(max_provider_requests) is not int or not 1 <= max_provider_requests <= 12:
+        raise ContractValidationError(
+            "Provider request budget must be between 1 and 12", stage="explore"
+        )
     if run.state.investigation_state != "INTENT_CONFIRMED":
         raise StateConflictError("Investigation requires a pending confirmed run", stage="explore")
     if (transport is None and run.state.mode == "mock") or (
@@ -701,6 +716,7 @@ def investigate(
             deadline,
             models,
             transport,
+            max_provider_requests,
         ),
         cancel_event,
     )

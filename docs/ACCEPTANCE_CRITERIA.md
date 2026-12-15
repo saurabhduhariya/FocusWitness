@@ -8,3 +8,5 @@ The [master criteria](planning/IMPLEMENTATION_PLAN.md#6-master-acceptance-criter
 - A denied export produces no destination artifact. Its outcome does not change the investigation verdict.
 
 The [contract decision table](planning/planning/CONTRACTS.md#exhaustive-classification-order) governs these cases. Step 8.2 verified the paired witness and candidate-only provisional outcome on the reviewed synthetic fixtures. Phase 9 verified bundle integrity, separate approval and exact-byte publication in temporary projects. [Step 8.2 evidence](../evidence/phase-8/step-8.2.md), [Phase 9 evidence](../evidence/phase-9/step-9.2.md)
+
+Phase 10 verified offline inspection, fresh replay, shuffled export checks and publication through the CLI. Live authoring still requires a witnessed run from a grounded model proposal. Both live CLI attempts ended after the candidate observation without a valid opening prefix. [Live authoring evidence](../evidence/phase-10/step-10.1.md), [Offline CLI evidence](../evidence/phase-10/step-10.2.md)

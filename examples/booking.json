@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "case_id": "booking-focus",
+  "report": "When I open Delta's Edit booking dialog with Enter and dismiss it with Escape, focus jumps to Alpha's Edit button. Focus should return to Delta's Edit button.",
+  "candidate": {"root": "fixture:dev/candidate", "entry": "index.html"},
+  "reference": {"root": "fixture:dev/reference", "entry": "index.html"},
+  "draft": {
+    "subject": {"kind": "row_header", "name": "Delta"},
+    "trigger_name": "Edit",
+    "activation": "Enter",
+    "dialog_name": "Edit booking",
+    "dismissal": "escape",
+    "return_rule": "invoker",
+    "reported_wrong": {
+      "role": "button",
+      "name": "Edit",
+      "anchor": {"kind": "row_header", "name": "Alpha"}
+    }
+  }
+}

@@ -1133,6 +1133,10 @@ def run_sdk_turn(
                 )
             if http_meta["status"] == 429:
                 raise SdkBoundaryError(_rate_limit_summary())
+            if http_meta["status"] == 400 and http_meta["provider_error"] == "tool_use_failed":
+                raise SdkBoundaryError(
+                    "Provider rejected native tool generation", code="invalid-output"
+                )
             if wire_requests >= max_provider_requests:
                 raise PolicyViolationError(
                     f"Provider request count exceeded cap ({max_provider_requests})",

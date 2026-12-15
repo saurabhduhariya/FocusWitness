@@ -2,9 +2,9 @@
 
 Don't just report accessibility bugs. Prove them.
 
-FocusWitness is planned as a Python tool that turns keyboard accessibility complaints into independently verified Playwright regression tests. The OpenMinion agent discovers a keyboard path. Deterministic browser automation evaluates the user-confirmed expectation in a fresh browser.
+FocusWitness turns keyboard accessibility complaints into independently checked Playwright regression tests. The OpenMinion agent proposes a keyboard path. Deterministic browser automation evaluates the user-confirmed expectation in a fresh browser.
 
-This checkout contains the development foundation and verified Phase 1 feasibility experiments for Cortensor Hackathon #5. Application implementation is pending.
+This checkout includes live authoring, offline replay and approved local publication for reviewed static builds. See the [progress tracker](PROGRESS.md) for the live and release gates.
 
 ## Development setup
 
@@ -37,10 +37,38 @@ The setup tests and CI workflow use a disposable Chromium context and an in-memo
 
 The Phase 5 and Phase 6 live suites default to automatic selection. Set `FOCUSWITNESS_PHASE5_MODEL` or `FOCUSWITNESS_PHASE6_MODEL` to `primary`, `qwen`, or `20b` to qualify one model. Enable only the suite you are running with `FOCUSWITNESS_PHASE5_LIVE=1` or `FOCUSWITNESS_PHASE6_LIVE=1` and select `-m live_model`.
 
+## Offline CLI
+
+Create a separate venv for generated tests and select its Python. The project venv runs the host CLI.
+
+```fish
+uv venv --python .venv/bin/python .venv-export
+uv pip sync --python .venv-export/bin/python --require-hashes --only-binary :all: requirements-export.lock
+set -lx FOCUSWITNESS_EXPORT_PYTHON "$PWD/.venv-export/bin/python"
+
+uv run --no-sync focuswitness doctor
+uv run --no-sync focuswitness --json inspect examples/recorded-run
+uv run --no-sync focuswitness verify examples/recorded-run --fresh-browser
+uv run --no-sync focuswitness check-export examples/recorded-run --shuffle-rows
+```
+
+`verify` creates a linked run in `runs/`. For a different local comparison, pass `--candidate` or `--reference` with an authorized static directory under the project root. Use `--provisional` to check an eligible candidate-only result. The recorded example is also available as `recorded-run` from another working directory. The bench command `evaluate` validates the configuration and reports that its scoring engine is pending.
+
+## Live authoring and export
+
+Load the selected Groq credential through your terminal or secret manager. The booking example uses the reviewed bundled fixtures and supplies intent fields for you to confirm. The model still has to discover and propose the keyboard path.
+
+```fish
+uv run --no-sync focuswitness author examples/booking.json --profile examples/groq.json
+uv run --no-sync focuswitness export examples/recorded-run --to ./tests/test_booking_focus.py
+```
+
+The author command asks for hosted data consent and intent confirmation. Publication asks separately for approval of the exact file and destination. `investigate` accepts an inline report and local candidate/reference roots. Use `fixtures --set dev --port 8765` to serve the reviewed pair for manual testing. Interactive commands in JSON mode require a separate terminal for approvals. Run `focuswitness COMMAND --help` for arguments and options.
+
 ## Planning and status
 
 - [Planning index](docs/planning/README.md)
-- [Progress and Phase 1 gate](PROGRESS.md)
+- [Progress and phase gates](PROGRESS.md)
 - [Step 1.1 runtime and browser verification](evidence/feasibility/step-1.1.md)
 - [Step 1.2 live browser grounding](evidence/feasibility/A/README.md)
 - [Verified setup report](docs/planning/SETUP_REPORT.md)

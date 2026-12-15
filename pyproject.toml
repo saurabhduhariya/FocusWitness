@@ -29,7 +29,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-focuswitness = ["templates/*.tmpl"]
+focuswitness = ["templates/*.tmpl", "resources/*.zip", "resources/*.lock"]
 
 [tool.uv]
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

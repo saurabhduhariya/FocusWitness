@@ -71,6 +71,18 @@ _PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 _DIGEST_LOCK = "requirements-export.lock"
 
 
+def export_interpreter(python: Path | None = None) -> Path:
+    return Path(
+        python
+        or os.environ.get("FOCUSWITNESS_EXPORT_PYTHON")
+        or _PACKAGE_ROOT / ".venv-export/bin/python"
+    ).absolute()
+
+
+def export_lock_bytes() -> bytes:
+    return files("focuswitness").joinpath("resources", _DIGEST_LOCK).read_bytes()
+
+
 class _Phase(CanonicalModel):
     node: str
     phase: Literal["setup", "call", "teardown"]
@@ -519,13 +531,9 @@ def check(
     # Fewer than three trials cannot satisfy the certification contract.
     if caps.export_trials_per_build != 3:
         return finish("trial-limit")
-    python = Path(
-        python
-        or os.environ.get("FOCUSWITNESS_EXPORT_PYTHON")
-        or _PACKAGE_ROOT / ".venv-export/bin/python"
-    ).absolute()
+    python = export_interpreter(python)
     try:
-        lock = _read_private(_PACKAGE_ROOT / _DIGEST_LOCK)
+        lock = export_lock_bytes()
         lock_hash = sha256_bytes(lock)
         with tempfile.TemporaryDirectory(prefix="focuswitness-check-") as private:
             root = Path(private).resolve()

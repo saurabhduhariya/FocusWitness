@@ -360,6 +360,7 @@ def verify_split_manifest(
     expected_count: int | None = None,
     expected_sha256: str | None = None,
     expected_grammar_hash: str | None = None,
+    allow_historical_grammar: bool = False,
     caps: RuntimeCaps = DEFAULT_CAPS,
 ) -> tuple[SplitManifest, dict[str, dict[str, Any]]]:
     """Load and cryptographically verify every case, asset build, and oracle in a SplitManifest."""
@@ -402,7 +403,14 @@ def verify_split_manifest(
 
     current_grammar = compute_grammar_hash()
     target_grammar = expected_grammar_hash or current_grammar
-    if manifest.grammar_hash != target_grammar or manifest.grammar_hash != current_grammar:
+    pinned_history = (
+        allow_historical_grammar
+        and expected_sha256 is not None
+        and expected_grammar_hash is not None
+    )
+    if manifest.grammar_hash != target_grammar or (
+        manifest.grammar_hash != current_grammar and not pinned_history
+    ):
         raise IntegrityError(
             "Split manifest grammar_hash does not match current frozen contract grammar",
             stage="intake",

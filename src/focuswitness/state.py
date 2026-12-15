@@ -291,6 +291,7 @@ class ValidatePlanEvent(_BaseStateEvent):
     kind: Literal["validate_plan"] = "validate_plan"
     intent_hash: Sha256Hex
     plan_hash: Sha256Hex
+    consent_digest: Sha256Hex | None = None
 
 
 class StartReplayEvent(_BaseStateEvent):
@@ -561,7 +562,7 @@ def _apply_investigation_event(run: RunState, event: StateEvent) -> RunState:
             if run.intent_hash is not None and run.intent_hash != event.intent_hash:
                 raise _conflict("Cannot mutate committed intent_hash", stage="validate")
         else:
-            if run.intent_hash != event.intent_hash:
+            if run.intent_hash != event.intent_hash or event.consent_digest is not None:
                 raise _conflict("Plan intent_hash must match confirmed intent", stage="validate")
         return run.model_copy(
             update={
@@ -569,6 +570,7 @@ def _apply_investigation_event(run: RunState, event: StateEvent) -> RunState:
                 "investigation_state": "PLAN_VALIDATED",
                 "intent_hash": event.intent_hash,
                 "plan_hash": event.plan_hash,
+                "consent_digest": event.consent_digest or run.consent_digest,
             }
         )
 
