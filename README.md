@@ -52,7 +52,7 @@ uv run --no-sync focuswitness verify examples/recorded-run --fresh-browser
 uv run --no-sync focuswitness check-export examples/recorded-run --shuffle-rows
 ```
 
-`verify` creates a linked run in `runs/`. For a different local comparison, pass `--candidate` or `--reference` with an authorized static directory under the project root. Use `--provisional` to check an eligible candidate-only result. The recorded example is also available as `recorded-run` from another working directory. The bench command `evaluate` validates the configuration and reports that its scoring engine is pending.
+`verify` creates a linked run in `runs/`. For a different local comparison, pass `--candidate` or `--reference` with an authorized static directory under the project root. Use `--provisional` to check an eligible candidate-only result. The recorded example is also available as `recorded-run` from another working directory. The `evaluate` command freezes a comparison, runs the selected arms, and audits the resulting ledger. [Evaluation protocol](docs/EVALUATION.md)
 
 ## Live authoring and export
 

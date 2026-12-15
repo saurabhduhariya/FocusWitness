@@ -486,6 +486,7 @@ def _run_attempt(
     transport: Callable | None,
     send: Callable,
     max_provider_requests: int = 12,
+    request_interval_seconds: int = 0,
 ) -> InvestigationResult:
     from focuswitness.sdk import ScopedApprovalGate, run_sdk_turn
 
@@ -608,6 +609,8 @@ def _run_attempt(
                 "The host retrieves navigation and activation from the opening receipt.",
             )
         )
+    if request_interval_seconds:
+        send("sdk-start", {})
     sdk_result = run_sdk_turn(
         profile_path=profile,
         instructions=instructions,
@@ -629,6 +632,7 @@ def _run_attempt(
         transport=transport,
         max_provider_requests=max_provider_requests,
         max_completion_tokens=768,
+        request_interval_seconds=request_interval_seconds,
         record_denials_in_session=True,
     )
     sent = sdk_result.wire_captures
@@ -691,6 +695,8 @@ def _worker(
     authorized_models: tuple[str, ...],
     transport: Callable | None,
     max_provider_requests: int = 12,
+    benchmark: bool = False,
+    request_interval_seconds: int = 0,
 ) -> None:
     tempfile.tempdir = workdir
     lock = threading.Lock()
@@ -712,6 +718,18 @@ def _worker(
                 process_event=lambda pid, started: send(
                     "process", {"pid": pid, "started": started}
                 ),
+                observation_sink=(
+                    lambda obs: send("benchmark-observation", obs.model_dump(mode="json"))
+                )
+                if benchmark
+                else None,
+                selection_sink=(
+                    lambda call_id, target: send(
+                        "benchmark-selection", {"call_id": call_id, "target": target}
+                    )
+                )
+                if benchmark
+                else None,
             ) as session:
                 result = _run_attempt(
                     session,
@@ -723,6 +741,7 @@ def _worker(
                     transport,
                     send,
                     max_provider_requests,
+                    request_interval_seconds,
                 )
         send("result", result.model_dump(mode="json"))
     except FocusWitnessError as exc:
@@ -794,7 +813,16 @@ def _supervise(
                             process_groups[pid] = identity
                         elif not data["started"]:
                             process_groups.pop(pid, None)
-                    elif kind in ("sdk", "observation", "wire", "prefix", "proposal-check"):
+                    elif kind in (
+                        "sdk",
+                        "sdk-start",
+                        "observation",
+                        "wire",
+                        "prefix",
+                        "proposal-check",
+                        "benchmark-observation",
+                        "benchmark-selection",
+                    ):
                         run.append_event(event_type=f"exploration.{kind}", payload=data)
                     elif kind == "result":
                         result = validate_model_json(
@@ -841,6 +869,7 @@ def investigate(
     cancel_event: threading.Event | None = None,
     transport: Callable | None = None,
     max_provider_requests: int = 12,
+    request_interval_seconds: int = 0,
 ) -> InvestigationResult:
     """Explore one authorized candidate until the absolute monotonic deadline."""
     if not math.isfinite(deadline):
@@ -862,12 +891,13 @@ def investigate(
     if summary.provider_id != confirmed.provider_disclosure.provider_id:
         raise PolicyViolationError("Provider is outside the frozen disclosure", stage="explore")
     case_hash = sha256_canonical(case)
+    benchmark = run.state.mode in ("benchmark", "mock") and confirmed.actor == "fixture"
     allowed = next(
         (
             event.payload.get("models")
             for event in reversed(load_events(run.run_dir)[0])
             if event.event_type == "intent.provider-consent"
-            and event.actor == "human"
+            and event.actor == ("host" if benchmark else "human")
             and event.payload.get("provider") == summary.provider_id
             and event.payload.get("case_hash") == case_hash
         ),
@@ -900,6 +930,8 @@ def investigate(
             models,
             transport,
             max_provider_requests,
+            benchmark,
+            request_interval_seconds,
         ),
         cancel_event,
     )

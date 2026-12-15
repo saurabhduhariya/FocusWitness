@@ -589,6 +589,7 @@ def verify_run(
     *,
     python: Path | None = None,
     caps: RuntimeCaps = DEFAULT_CAPS,
+    source: bytes | None = None,
 ) -> Certification:
     """Advance a validated investigation through independent replay and certification."""
     state = run.state
@@ -635,13 +636,16 @@ def verify_run(
         generated = run.run_dir / "generated"
         artifact_path = generated / "test_focus.py"
         try:
-            source = render(validated.intent, validated)
-            generated.mkdir(mode=0o700)
-            write_exclusive_artifact(artifact_path, source)
+            trusted = render(validated.intent, validated)
+            if source is not None and source != trusted:
+                result = replace(result, blocker="untrusted-test")
+            else:
+                source = trusted if source is None else source
+                generated.mkdir(mode=0o700)
+                write_exclusive_artifact(artifact_path, source)
+                artifact_hash = sha256_bytes(source)
         except (OSError, FocusWitnessError):
             result = replace(result, blocker="generation-failed")
-        else:
-            artifact_hash = sha256_bytes(source)
     if artifact_hash is not None:
         revision = run.apply_transition(
             revision, StartCheckingTestEvent(artifact_hash=artifact_hash)

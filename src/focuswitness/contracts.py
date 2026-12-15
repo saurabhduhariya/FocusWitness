@@ -1759,6 +1759,36 @@ class ExportResult(CanonicalModel):
         return self
 
 
+class WireToolShape(CanonicalModel):
+    """Canonical parameter shape captured from either local tool decl or provider payload."""
+
+    name: IdentifierName
+    properties: tuple[str, ...] = ()
+    required: tuple[str, ...] = ()
+
+
+class WireRequestCapture(CanonicalModel):
+    """Redacted per-request wire payload telemetry emitted toward provider."""
+
+    request_index: PosInt
+    model: ShortText
+    tool_names: tuple[str, ...] = ()
+    declared_tools: tuple[WireToolShape, ...] = ()
+    response_format_name: str | None = None
+    has_legacy_functions: bool = False
+    parallel_tool_calls: bool | None = None
+    input_bytes: NonNegInt
+    request_id_sha256: Sha256Hex | None = None
+    prompt_tokens: NonNegInt | None = None
+    completion_tokens: NonNegInt | None = None
+    thinking_tokens: NonNegInt | None = None
+    total_tokens: NonNegInt | None = None
+    http_status: int | None = None
+    rate_limit: Literal["TPM", "TPD", "unspecified"] | None = None
+    provider_error: Literal["tool_use_failed", "json_validate_failed", "other"] | None = None
+    retry_after_seconds: NonNegInt | None = None
+
+
 class BenchmarkCase(CanonicalModel):
     """Frozen benchmark case descriptor (oracle_ref stays private from agent views)."""
 

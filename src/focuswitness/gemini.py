@@ -82,6 +82,7 @@ def gemini_usage(reply: dict) -> dict:
     thoughts = usage.get("thoughtsTokenCount", 0)
     return {
         "prompt_tokens": usage.get("promptTokenCount"),
+        "thinking_tokens": thoughts if type(thoughts) is int and thoughts >= 0 else None,
         "completion_tokens": (
             completion + thoughts
             if type(completion) is int

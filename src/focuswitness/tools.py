@@ -10,8 +10,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from openminion import tool
-
 from focuswitness.browser import BrowserWorkerClient
 from focuswitness.config import DEFAULT_CAPS, RuntimeCaps
 from focuswitness.contracts import (
@@ -106,6 +104,8 @@ class BrowserToolSession:
     cancel_event: threading.Event | None = None
     event_sink: Callable[[ToolEvent], None] | None = None
     process_event: Callable[[int, bool], None] | None = None
+    observation_sink: Callable[[BrowserObservation], None] | None = None
+    selection_sink: Callable[[str, SemanticTarget], None] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _started_monotonic: float = field(default_factory=time.monotonic, init=False, repr=False)
     _deadline_monotonic: float = field(init=False, repr=False)
@@ -347,6 +347,8 @@ class BrowserToolSession:
             if obs.next_cursor is not None:
                 pages = self._issued_pages_by_snapshot[obs.snapshot_id]
                 self._cursor_pages[obs.next_cursor] = pages[pages.index(obs) + 1]
+            if self.observation_sink is not None:
+                self.observation_sink(obs)
         return encoded
 
     def _error_reply(
@@ -688,6 +690,12 @@ class BrowserToolSession:
                     retryable=retryable,
                 )
 
+            if self.selection_sink is not None:
+                for action in resolved_actions:
+                    if isinstance(action, CompiledNavigationAction) and action.target is not None:
+                        self.selection_sink(call_id, action.target)
+                        break
+
             # Execute inside a brand-new candidate-only worker context and tear down on exit
             trial_worker = BrowserWorkerClient(caps=self.caps, process_event=self.process_event)
             trial_id = f"tr_{secrets.token_hex(6)}"
@@ -803,6 +811,8 @@ def build_agent_tools(
     session: BrowserToolSession,
 ) -> tuple[Callable[..., str], Callable[..., str]]:
     """Build per-agent closure tools exposing only describe_controls and try_path."""
+    from openminion import tool
+
     if not isinstance(session, BrowserToolSession):
         raise ContractValidationError(
             "session must be a BrowserToolSession",

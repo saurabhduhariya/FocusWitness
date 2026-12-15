@@ -49,16 +49,16 @@ from focuswitness.config import (
 from focuswitness.contracts import (
     CanonicalModel,
     DescribeControlsArgs,
-    IdentifierName,
     KeyboardAction,
     NonNegInt,
-    PosInt,
     ProviderMeta,
     Sha256Hex,
     ShortText,
     StrictBool,
     ToolEvent,
     TryPathArgs,
+    WireRequestCapture,
+    WireToolShape,
     canonical_json_str,
     parse_strict_json,
     sha256_bytes,
@@ -85,35 +85,6 @@ _IDENTIFIER_CHECK_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
 _PERMANENT_GRANT_VALUES: frozenset[str] = frozenset(
     {"allow_always", "allow_session", "always", "permanent"}
 )
-
-
-class WireToolShape(CanonicalModel):
-    """Canonical parameter shape captured from either local tool decl or provider payload."""
-
-    name: IdentifierName
-    properties: tuple[str, ...] = ()
-    required: tuple[str, ...] = ()
-
-
-class WireRequestCapture(CanonicalModel):
-    """Redacted per-request wire payload telemetry emitted toward provider."""
-
-    request_index: PosInt
-    model: ShortText
-    tool_names: tuple[str, ...] = ()
-    declared_tools: tuple[WireToolShape, ...] = ()
-    response_format_name: str | None = None
-    has_legacy_functions: bool = False
-    parallel_tool_calls: bool | None = None
-    input_bytes: NonNegInt
-    request_id_sha256: Sha256Hex | None = None
-    prompt_tokens: NonNegInt | None = None
-    completion_tokens: NonNegInt | None = None
-    total_tokens: NonNegInt | None = None
-    http_status: int | None = None
-    rate_limit: Literal["TPM", "TPD", "unspecified"] | None = None
-    provider_error: Literal["tool_use_failed", "json_validate_failed", "other"] | None = None
-    retry_after_seconds: NonNegInt | None = None
 
 
 class RuntimeToolInventory(CanonicalModel):
@@ -902,6 +873,7 @@ def run_sdk_turn(
     rewrite_control_schemas: bool = True,
     max_provider_requests: int = 16,
     max_completion_tokens: int = 512,
+    request_interval_seconds: int = 0,
     reasoning_effort: str = "low",
     tool_exposure_allowed: Collection[str] | None = None,
     sentinel_tools: Sequence[Callable[..., Any]] = (),
@@ -1029,6 +1001,7 @@ def run_sdk_turn(
             wire_observer(capture)
 
     wire_requests = 0
+    request_started = 0.0
     model_index = 0
     active_model = summary.model_id
     adapter_name = (
@@ -1208,7 +1181,13 @@ def run_sdk_turn(
             return response
 
         def _guarded_post(**kwargs: Any) -> dict[str, Any]:
-            nonlocal active_model, gemini_failure, model_index, native_terminal_reply, wire_requests
+            nonlocal \
+                active_model, \
+                gemini_failure, \
+                model_index, \
+                native_terminal_reply, \
+                wire_requests, \
+                request_started
             if cancel_event is not None and cancel_event.is_set():
                 raise SdkBoundaryError(
                     "Cancelled before provider request", stage="explore", code="user-cancelled"
@@ -1361,6 +1340,19 @@ def run_sdk_turn(
                     output_type, strict_fields=gemini is None
                 )
 
+            if gemini is not None and live:
+                delay = request_started + request_interval_seconds - time.monotonic()
+                if delay > 0:
+                    if time.monotonic() - t0 + delay >= eff_timeout:
+                        raise SdkBoundaryError(
+                            "Provider pacing reached the wall cap", code="timeout"
+                        )
+                    if cancel_event is None:
+                        time.sleep(delay)
+                    elif cancel_event.wait(delay):
+                        raise SdkBoundaryError(
+                            "Cancelled during provider pacing", code="user-cancelled"
+                        )
             wire_requests += 1
             subset_shapes = {k: v for k, v in declared_shapes.items() if k in allowed_wire_tools}
             if initial_observation:
@@ -1413,6 +1405,7 @@ def run_sdk_turn(
                 native_usage = {}
                 try:
                     if live:
+                        request_started = time.monotonic()
                         with httpx.Client(trust_env=False) as client:
                             response = client.post(
                                 http_endpoint,
@@ -1558,6 +1551,7 @@ def run_sdk_turn(
                     "request_id_sha256": sha256_bytes(req_id.encode("utf-8")) if req_id else None,
                     "prompt_tokens": p_tok if type(p_tok) is int and p_tok >= 0 else None,
                     "completion_tokens": c_tok if type(c_tok) is int and c_tok >= 0 else None,
+                    "thinking_tokens": usage.get("thinking_tokens") if gemini is not None else None,
                     "total_tokens": (
                         usage["total_tokens"]
                         if isinstance(usage, Mapping)

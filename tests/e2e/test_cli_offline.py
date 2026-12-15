@@ -124,7 +124,7 @@ def test_changed_comparisons_reject_swapped_builds_and_wrong_guard(tmp_path, swa
     assert record["reason"] == ("control-mismatch" if swapped else "reference-invalid")
 
 
-def test_evaluate_validates_the_requalified_inventory_and_stops_at_dispatch(tmp_path, no_provider):
+def test_evaluate_freezes_the_requalified_inventory_without_execution(tmp_path, no_provider):
     output = tmp_path / "evaluation"
     process, envelope = cli(
         "evaluate",
@@ -134,16 +134,23 @@ def test_evaluate_validates_the_requalified_inventory_and_stops_at_dispatch(tmp_
         output,
         "--arms",
         "A",
+        "--plan-only",
         "--repetitions",
         1,
         env=no_provider,
     )
-    assert process.returncode == 7 and envelope["reason"] == "benchmark-engine-unavailable"
-    assert envelope["details"]["cases"] == 2 and not output.exists()
-    assert envelope["details"]["grammar_matches_current"] is True
+    assert process.returncode == 0 and envelope["reason"] == "benchmark-frozen"
+    assert len(envelope["details"]["schedule"]) == 4
+    assert envelope["details"]["request_ceiling"] == 0
+    assert (output / "attempts.jsonl").read_bytes() == b""
     process, envelope = cli(
-        "evaluate", "--manifest", "cases/dev/manifest.json", "--out", output, env=no_provider
+        "evaluate",
+        "--manifest",
+        "cases/dev/manifest.json",
+        "--out",
+        tmp_path / "unsupported",
+        env=no_provider,
     )
-    assert process.returncode == 2 and envelope["reason"] == "invalid-input"
+    assert process.returncode == 7 and envelope["reason"] == "scope-denied"
     process, envelope = cli("verify", EXAMPLE, env=no_provider)
     assert process.returncode == 2 and envelope["reason"] == "invalid-input"

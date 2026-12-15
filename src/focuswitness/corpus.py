@@ -361,6 +361,7 @@ def verify_split_manifest(
     expected_sha256: str | None = None,
     expected_grammar_hash: str | None = None,
     allow_historical_grammar: bool = False,
+    load_oracles: bool = True,
     caps: RuntimeCaps = DEFAULT_CAPS,
 ) -> tuple[SplitManifest, dict[str, dict[str, Any]]]:
     """Load and cryptographically verify every case, asset build, and oracle in a SplitManifest."""
@@ -472,22 +473,20 @@ def verify_split_manifest(
                 code="integrity-error",
             )
 
-        oracle = validate_model_json(
-            CorpusOracleRecord,
-            oracle_bytes,
-            max_bytes=caps.max_json_bytes,
-            max_depth=caps.max_json_depth,
-        )
-        if (
-            oracle.case_id != case.case_id
-            or oracle.split != case.split
-            or oracle.family != case.family
-        ):
-            raise IntegrityError(
-                f"Oracle metadata mismatch for {case.case_id}",
-                stage="intake",
-                code="integrity-error",
+        oracle = None
+        if load_oracles:
+            oracle = validate_model_json(
+                CorpusOracleRecord,
+                oracle_bytes,
+                max_bytes=caps.max_json_bytes,
+                max_depth=caps.max_json_depth,
             )
+            if (oracle.case_id, oracle.split, oracle.family) != (
+                case.case_id,
+                case.split,
+                case.family,
+            ):
+                raise IntegrityError(f"Oracle metadata mismatch for {case.case_id}", stage="intake")
 
         verified_cases[case.case_id] = {
             "case": case,
@@ -507,6 +506,7 @@ def verify_corpus_freeze(
     *,
     project_root: Path,
     expected_freeze_hash: Sha256Hex | None = None,
+    load_oracles: bool = True,
     caps: RuntimeCaps = DEFAULT_CAPS,
 ) -> dict[str, Any]:
     """Verify full corpus freeze integrity, split disjointness, hashes, and cardinality."""
@@ -543,6 +543,7 @@ def verify_corpus_freeze(
         expected_count=EXPECTED_DEV_CASE_COUNT,
         expected_sha256=freeze.dev_manifest_sha256,
         expected_grammar_hash=freeze.grammar_hash,
+        load_oracles=load_oracles,
         caps=caps,
     )
     heldout_manifest, heldout_cases = verify_split_manifest(
@@ -552,6 +553,7 @@ def verify_corpus_freeze(
         expected_count=EXPECTED_HELDOUT_CASE_COUNT,
         expected_sha256=freeze.heldout_manifest_sha256,
         expected_grammar_hash=freeze.grammar_hash,
+        load_oracles=load_oracles,
         caps=caps,
     )
 

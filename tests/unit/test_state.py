@@ -1229,19 +1229,18 @@ def test_cli_help_json_and_usage_errors(tmp_path: Path) -> None:
     ):
         assert cmd in proc.stdout
 
-    # The deferred benchmark engine gives a typed nonzero response after parsing.
+    # A malformed benchmark protocol is rejected by the CLI boundary.
     out = io.StringIO()
     err = io.StringIO()
     (tmp_path / "protocol.json").write_text('{"schema_version":1}')
     (tmp_path / "attempts.jsonl").write_bytes(b"")
     rc = cli.main(["--json", "evaluate", "--summarize", str(tmp_path)], stdout=out, stderr=err)
     assert rc == 7
-    assert err.getvalue() == ""
+    assert err.getvalue() == "invalid-input at validate.\n"
     envelope = json.loads(out.getvalue())
     assert envelope["mode"] == "evaluate"
-    assert envelope["status"] == "UNAVAILABLE"
-    assert envelope["reason"] == "benchmark-engine-unavailable"
-    assert envelope["details"]["attempts"] == 0
+    assert envelope["status"] == "FAILED"
+    assert envelope["reason"] == "invalid-input"
 
     # Missing subcommand returns usage error 2
     out2 = io.StringIO()

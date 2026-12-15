@@ -37,7 +37,7 @@ _DESCRIPTIONS = {
     "verify": "Independently replay a recorded plan in fresh Chromium",
     "check-export": "Certify the exact recorded test bytes using isolated pytest",
     "export": "Review and approve a no-replace write into an existing directory",
-    "evaluate": "Validate benchmark configuration for the Phase 12 engine",
+    "evaluate": "Freeze, execute, or audit the A/B/C benchmark",
 }
 _UNSAFE_PATH = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 _CHROMIUM_PROBE = """
@@ -200,6 +200,10 @@ def build_parser(
     mode = evaluate.add_mutually_exclusive_group(required=True)
     mode.add_argument("--manifest", type=_path)
     mode.add_argument("--summarize", type=_path)
+    mode.add_argument("--resume", type=_path)
+    evaluate.add_argument("--plan-only", action="store_true")
+    evaluate.add_argument("--mock", action="store_true")
+    evaluate.add_argument("--live", action="store_true")
     evaluate.add_argument("--profile", type=_path)
     evaluate.add_argument("--out", type=_path)
     evaluate.add_argument("--arms", default="A,B,C")
@@ -960,69 +964,75 @@ def _verify(session: _Session, original) -> CommandResult:
 
 
 def _evaluate(session: _Session) -> CommandResult:
-    from focuswitness.config import validate_sdk_profile_file
-    from focuswitness.contracts import BenchmarkResult, parse_strict_json, validate_model_json
-    from focuswitness.corpus import compute_grammar_hash, verify_split_manifest
-    from focuswitness.evidence import MAX_BUNDLE_BYTES
+    from focuswitness import benchmark
+    from focuswitness.benchmark_metrics import summarize
 
     args = session.args
-    arms = tuple(args.arms.split(","))
-    if len(set(arms)) != len(arms) or not set(arms) <= {"A", "B", "C"}:
-        raise ContractValidationError(
-            "Benchmark arms must be distinct members of A,B,C", stage="intake"
-        )
-    if args.seed < 0:
-        raise ContractValidationError("Benchmark seed must be nonnegative", stage="intake")
     if args.summarize is not None:
-        if args.out is not None or args.profile is not None:
+        if args.out or args.profile or args.live or args.plan_only or args.mock:
             raise ContractValidationError(
                 "Summary mode accepts an existing ledger only", stage="intake"
             )
-        protocol = parse_strict_json(_read(args.summarize / "protocol.json"))
-        if (
-            not isinstance(protocol, dict)
-            or type(protocol.get("schema_version")) is not int
-            or protocol["schema_version"] != 1
-        ):
-            raise ContractValidationError("Invalid benchmark protocol", stage="intake")
-        ledger = _read(args.summarize / "attempts.jsonl", MAX_BUNDLE_BYTES)
-        if ledger and not ledger.endswith(b"\n"):
-            raise IntegrityError("Incomplete benchmark attempt ledger", stage="benchmark")
-        attempts = [validate_model_json(BenchmarkResult, line) for line in ledger.splitlines()]
-        if len({item.attempt for item in attempts}) != len(attempts):
-            raise IntegrityError("Duplicate benchmark attempts", stage="benchmark")
-        details = {"operation": "summary", "attempts": len(attempts)}
-    else:
-        if args.out is None or (set(arms) - {"A"} and args.profile is None):
-            raise ContractValidationError(
-                "Benchmark runs require --out and a profile for model arms", stage="intake"
-            )
-        if os.path.lexists(args.out):
-            return CommandResult(6, "FAILED", "path-conflict")
-        try:
-            relative = args.manifest.relative_to(args.project_root)
-        except ValueError:
-            raise PolicyViolationError(
-                "Benchmark manifest must be under the project root", stage="intake"
-            ) from None
-        manifest, identifiers = verify_split_manifest(
-            relative.as_posix(),
-            project_root=args.project_root,
+        summary = summarize(args.project_root, args.summarize)
+        return CommandResult(
+            0 if summary["finished"] == summary["scheduled"] else 7,
+            "OK" if summary["finished"] == summary["scheduled"] else "INCOMPLETE",
+            "benchmark-summary",
+            summary,
         )
-        details = {
-            "operation": "run",
-            "split": manifest.split,
-            "cases": len(identifiers),
-            "arms": list(arms),
-            "repetitions": args.repetitions,
-            "seed": args.seed,
-            "grammar_matches_current": manifest.grammar_hash == compute_grammar_hash(),
-        }
-        if args.profile is not None:
-            _read(args.profile)
-            profile = validate_sdk_profile_file(args.profile)
-            details["profile_hash"] = profile.profile_hash
-    return CommandResult(7, "UNAVAILABLE", "benchmark-engine-unavailable", details)
+    if args.resume is not None:
+        if args.out or args.plan_only or args.mock:
+            raise ContractValidationError(
+                "Resume mode uses the frozen output and protocol", stage="intake"
+            )
+        out = args.resume
+    else:
+        out = args.out
+        if out is None:
+            raise ContractValidationError("Benchmark runs require --out", stage="intake")
+        if os.path.lexists(out):
+            return CommandResult(6, "FAILED", "path-conflict")
+        arms = tuple(args.arms.split(","))
+        if set(arms) - {"A"} and not any((args.mock, args.live, args.plan_only)):
+            raise PolicyViolationError(
+                "Select --plan-only before separately authorizing live inference", stage="benchmark"
+            )
+        if args.mock and args.live:
+            raise PolicyViolationError(
+                "Synthetic responses are exclusive to mock runs", stage="benchmark"
+            )
+        protocol = benchmark.prepare(
+            args.project_root,
+            args.manifest,
+            args.profile,
+            out,
+            arms=arms,
+            repetitions=args.repetitions,
+            seed=args.seed,
+            mock=args.mock,
+        )
+        if args.plan_only:
+            return CommandResult(
+                0,
+                "OK",
+                "benchmark-frozen",
+                protocol.model_dump(mode="json"),
+                paths={"benchmark": str(out)},
+            )
+        if not args.json_output:
+            session.see(
+                f"Frozen {len(protocol.schedule)} attempts. Provider request ceiling {protocol.request_ceiling}.",
+            )
+            for item in protocol.schedule:
+                session.see(f"{item.attempt} {item.case_id} {item.arm} {item.rep}")
+    result = benchmark.execute(args.project_root, out, args.profile, allow_live=args.live)
+    return CommandResult(
+        7 if result["unrun"] else 0,
+        "INCOMPLETE" if result["unrun"] else "OK",
+        "benchmark-incomplete" if result["unrun"] else "benchmark-accounted",
+        result,
+        paths={"benchmark": str(out)},
+    )
 
 
 def _offline(session: _Session) -> CommandResult:
