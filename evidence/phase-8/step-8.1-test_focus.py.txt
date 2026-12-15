@@ -1,0 +1,763 @@
+"""Keyboard focus regression. Set FOCUSWITNESS_BASE_URL to the reviewed local entry page."""
+
+import os
+import re
+import time
+from collections.abc import Collection
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+TEMPLATE_VERSION = 1
+ASSERTION_SITE = "focus-return-v1"
+
+TRIGGER = ('button', 'Edit', ('row_header', 'Delta'))
+DIALOG = 'Edit booking'
+SUBJECT_PROOF = 'heading_exact_subject'
+BEFORE = (('tab_until', ('button', 'Edit', ('row_header', 'Delta'))),)
+ACTIVATE = 'Enter'
+INSIDE = (('tab_until', ('button', 'Cancel', ('dialog_name', 'Edit booking'))),)
+DISMISS = 'Space'
+DISMISS_TARGET = ('button', 'Cancel', ('dialog_name', 'Edit booking'))
+ALTERNATIVE = None
+REPORTED_WRONG = ('button', 'Edit', ('row_header', 'Alpha'))
+
+# Shared with the replay interpreter.
+STATIC_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src "
+ "'none'; connect-src 'none'; form-action 'none'; frame-src 'none'; child-src 'none'; "
+ "worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+FOCUS_INDICATOR_JS = ('() => {\n'
+ '  const active = document.activeElement;\n'
+ '  if (!active || active === document.body || active === document.documentElement) {\n'
+ '    return false;\n'
+ '  }\n'
+ '  const style = window.getComputedStyle(active);\n'
+ "  const width = parseFloat(style.outlineWidth || '0');\n"
+ "  const hasOutline = style.outlineStyle !== 'none' && Number.isFinite(width) && width > "
+ '0;\n'
+ "  const hasShadow = Boolean(style.boxShadow && style.boxShadow !== 'none');\n"
+ '  return hasOutline || hasShadow;\n'
+ '}')
+SETTLE_JS = ('(invoker) => {\n'
+ '  const active = document.activeElement;\n'
+ "  const visibleDialogs = Array.from(document.querySelectorAll('dialog, "
+ '[role="dialog"]\')).filter((el) => {\n'
+ "    const isNative = el.tagName === 'DIALOG';\n"
+ "    const hasOpen = isNative && el.hasAttribute('open');\n"
+ "    const isAriaModal = el.getAttribute('role') === 'dialog' && "
+ "el.getAttribute('aria-modal') === 'true';\n"
+ '    if ((!isNative && !isAriaModal) || (isNative && !hasOpen)) return false;\n'
+ '    const st = window.getComputedStyle(el);\n'
+ "    if (st.display === 'none' || st.visibility === 'hidden') return false;\n"
+ '    const rect = el.getBoundingClientRect();\n'
+ '    return rect.width > 0 && rect.height > 0;\n'
+ '  }).length;\n'
+ '  return {\n'
+ '    doc_connected: Boolean(document.isConnected),\n'
+ '    active_connected: Boolean(active && active.isConnected),\n'
+ '    active_is_null: active === null,\n'
+ '    active_is_body: active === document.body,\n'
+ '    in_shadow_root: Boolean(active && active.shadowRoot),\n'
+ '    invoker_connected: invoker ? Boolean(invoker.isConnected) : null,\n'
+ '    matches_invoker: invoker ? Boolean(active && invoker.isConnected && active === '
+ 'invoker) : null,\n'
+ '    visible_dialogs: visibleDialogs,\n'
+ '  };\n'
+ '}')
+DOM_VISIBLE_JS = ('(el) => {\n'
+ '  if (!el || !el.isConnected) return false;\n'
+ '  const st = window.getComputedStyle(el);\n'
+ "  if (st.display === 'none' || st.visibility === 'hidden') return false;\n"
+ '  const rect = el.getBoundingClientRect();\n'
+ '  if (rect.width <= 0 || rect.height <= 0) return false;\n'
+ '  let cur = el.parentElement;\n'
+ '  while (cur) {\n'
+ '    const cst = window.getComputedStyle(cur);\n'
+ "    if (cst.display === 'none' || cst.visibility === 'hidden') return false;\n"
+ "    if (cur.tagName === 'DIALOG' && !cur.hasAttribute('open')) return false;\n"
+ '    const tag = cur.tagName;\n'
+ "    const role = cur.getAttribute('role');\n"
+ '    const clipped = (\n'
+ "      tag === 'DIALOG' ||\n"
+ "      role === 'dialog' ||\n"
+ "      cst.overflow === 'hidden' ||\n"
+ "      cst.overflow === 'clip' ||\n"
+ "      cst.overflowX === 'hidden' ||\n"
+ "      cst.overflowX === 'clip' ||\n"
+ "      cst.overflowY === 'hidden' ||\n"
+ "      cst.overflowY === 'clip'\n"
+ '    );\n'
+ '    if (clipped) {\n'
+ '      const crect = cur.getBoundingClientRect();\n'
+ '      if (crect.width <= 0 || crect.height <= 0) return false;\n'
+ '    }\n'
+ '    cur = cur.parentElement;\n'
+ '  }\n'
+ '  return true;\n'
+ '}')
+VISIBLE_DIALOG_JS = ('(el) => {\n'
+ "  const isNative = el.tagName === 'DIALOG';\n"
+ "  const hasOpen = isNative && el.hasAttribute('open');\n"
+ '  const isAriaModal = (\n'
+ "    el.getAttribute('role') === 'dialog' &&\n"
+ "    el.getAttribute('aria-modal') === 'true'\n"
+ '  );\n'
+ '  const st = window.getComputedStyle(el);\n'
+ '  const rect = el.getBoundingClientRect();\n'
+ '  const visible = (\n'
+ '    Boolean(el.isConnected) &&\n'
+ '    (!isNative || hasOpen) &&\n'
+ '    (isNative || isAriaModal) &&\n'
+ "    st.display !== 'none' &&\n"
+ "    st.visibility !== 'hidden' &&\n"
+ '    rect.width > 0 &&\n'
+ '    rect.height > 0\n'
+ '  );\n'
+ '  return {\n'
+ '    visible,\n'
+ "    modal_kind: isNative ? 'native_dialog' : (isAriaModal ? 'aria_modal' : "
+ "'non_modal'),\n"
+ '    is_native: isNative,\n'
+ '    is_aria_modal: isAriaModal,\n'
+ '  };\n'
+ '}')
+STARTUP_MS = 5000
+STAGE_MS = 2000
+PATH_MS = 10000
+MAX_TABS = 12
+MAX_KEYS = 24
+SETTLE_MS = 200
+SAMPLE_MS = 50
+STABLE_MS = 100
+MAX_AX_NODES = 2000
+MAX_ASSETS = 100
+MAX_ASSET_BYTES = 10485760
+ASCII_WS_PATTERN = '[ \\t\\r\\n\\f\\v]+'
+_ASCII_WS_RE = re.compile(ASCII_WS_PATTERN)
+
+
+def normalize_accessible_name(name: str) -> str:
+    """Collapse internal ASCII whitespace runs to single spaces and strip outer whitespace."""
+    if not isinstance(name, str):
+        raise TypeError("accessible name must be a str")
+    return _ASCII_WS_RE.sub(" ", name).strip(" \t\r\n\f\v")
+
+
+def contains_delimited_subject(
+    observed_name: str,
+    subject: str,
+    *,
+    known_subjects: Collection[str] = (),
+) -> bool:
+    """Return True if subject appears as a unique delimited token in observed_name."""
+    norm_observed = normalize_accessible_name(observed_name)
+    norm_subject = normalize_accessible_name(subject)
+    if not norm_subject:
+        return False
+
+    def _matches_delimited(text: str, token: str) -> bool:
+        pattern = rf"(?<![A-Za-z0-9_]){re.escape(token)}(?![A-Za-z0-9_])"
+        return re.search(pattern, text) is not None
+
+    if not _matches_delimited(norm_observed, norm_subject):
+        return False
+
+    for item in known_subjects:
+        norm_other = normalize_accessible_name(item)
+        if not norm_other or norm_other == norm_subject:
+            continue
+        if _matches_delimited(norm_observed, norm_other):
+            return False
+
+    return True
+
+
+class ReplayGuard(AssertionError):
+    """The interaction did not reach a trustworthy focus comparison."""
+
+    def __init__(self, stage, code, message):
+        self.stage = stage
+        self.code = code
+        super().__init__(f"{stage} [{code}] {message}")
+
+
+def focus_identity(value):
+    if isinstance(value, str):
+        return value
+    role, name, anchor = value
+    return {
+        "role": role,
+        "name": name,
+        "anchor": {"kind": anchor[0], "name": anchor[1]} if anchor else None,
+    }
+
+
+class FocusReturnMismatch(AssertionError):
+    """The reached interaction ended at the wrong focus target."""
+
+    stage = "final"
+    diagnostic = "wrong-focus"
+    assertion_site = ASSERTION_SITE
+
+    def __init__(self, expected, actual):
+        self.expected = focus_identity(expected)
+        self.actual = focus_identity(actual)
+        super().__init__(f"After dismissal, expected focus on {expected!r}. Found {actual!r}.")
+
+
+def entry_url():
+    url = os.environ.get("FOCUSWITNESS_BASE_URL", "")
+    # A literal IPv4 address and a normalized static path keep this test local.
+    if not re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}/[a-zA-Z0-9_./-]+", url):
+        raise ReplayGuard(
+            "initial", "scope-denied", "Set FOCUSWITNESS_BASE_URL to a loopback entry URL."
+        )
+    parsed = urlsplit(url)
+    if not 1 <= parsed.port <= 65535 or any(
+        segment in ("", ".", "..") for segment in parsed.path[1:].split("/")
+    ):
+        raise ReplayGuard("initial", "scope-denied", "Use a normalized loopback entry URL.")
+    return url
+
+
+def same_node(page, left, right):
+    return page.evaluate("([a, b]) => Boolean(a && b && a === b)", [left, right])
+
+
+def visible_elements(page, locator):
+    handles = locator.element_handles()
+    matches = []
+    for handle in handles:
+        if handle.is_visible() and page.evaluate(DOM_VISIBLE_JS, handle):
+            matches.append(handle)
+        else:
+            handle.dispose()
+    return matches
+
+
+def ax_value(node, key):
+    return node.get(key, {}).get("value", "")
+
+
+def target_name(node):
+    return normalize_accessible_name(ax_value(node, "name"))
+
+
+class Interaction:
+    def __init__(self, context, url):
+        self.context = context
+        self.url = url
+        self.origin = urlsplit(url).netloc
+        self.stage = "initial"
+        self.faults = []
+        self.page = context.new_page()
+        self.page.set_default_timeout(STAGE_MS)
+        self.document = None
+        self.navigation_started = False
+        self.deadline = float("inf")
+        self.keys = 0
+        self.asset_bytes = 0
+        self.requests = 0
+        self.cdp = context.new_cdp_session(self.page)
+
+        context.route("**/*", self.route_request)
+        context.route_web_socket("**/*", self.reject_socket)
+        for event, code in (
+            ("pageerror", "page-error"),
+            ("crash", "page-crash"),
+            ("popup", "unexpected-popup"),
+            ("download", "unexpected-download"),
+            ("frameattached", "scope-denied"),
+            ("worker", "scope-denied"),
+            ("requestfailed", "document-not-ready"),
+        ):
+            self.page.on(event, lambda *_args, code=code: self.record_fault(code))
+        self.page.on("dialog", self.reject_browser_dialog)
+
+    def record_fault(self, code):
+        if code not in self.faults:
+            self.faults.append(code)
+
+    def reject_socket(self, socket):
+        self.record_fault("blocked-request")
+        socket.close()
+
+    def reject_browser_dialog(self, dialog):
+        self.record_fault("page-error")
+        dialog.dismiss()
+
+    def route_request(self, route):
+        request = route.request
+        parsed = urlsplit(request.url)
+        if request.is_navigation_request():
+            allowed = (
+                not self.navigation_started
+                and request.url == self.url
+                and request.frame == self.page.main_frame
+            )
+        else:
+            allowed = request.resource_type in ("stylesheet", "script", "image")
+        self.requests += 1
+        if (
+            not allowed
+            or request.method != "GET"
+            or request.redirected_from is not None
+            or parsed.scheme != "http"
+            or parsed.netloc != self.origin
+            or not re.fullmatch(r"/[a-zA-Z0-9_./-]+", parsed.path)
+            or parsed.query
+            or parsed.fragment
+            or any(part in ("", ".", "..") for part in parsed.path[1:].split("/"))
+            or self.requests > MAX_ASSETS
+        ):
+            self.record_fault("blocked-request")
+            route.abort()
+            return
+        if request.is_navigation_request():
+            self.navigation_started = True
+        try:
+            response = route.fetch(max_redirects=0, timeout=STARTUP_MS)
+            try:
+                if response.status != 200:
+                    self.record_fault(
+                        "blocked-request" if 300 <= response.status < 400 else "document-not-ready"
+                    )
+                    route.abort()
+                    return
+                content_type = response.headers.get("content-type", "")
+                mime = content_type.partition(";")[0].strip().lower()
+                if mime not in {
+                    "document": {"text/html"},
+                    "stylesheet": {"text/css"},
+                    "script": {"application/javascript", "text/javascript"},
+                    "image": {"image/png", "image/svg+xml"},
+                }.get(request.resource_type, ()):
+                    self.record_fault("blocked-request")
+                    route.abort()
+                    return
+                body = response.body()
+                self.asset_bytes += len(body)
+                if self.asset_bytes > MAX_ASSET_BYTES:
+                    self.record_fault("budget-exhausted")
+                    route.abort()
+                    return
+                route.fulfill(
+                    status=200,
+                    body=body,
+                    headers={
+                        "content-type": content_type,
+                        "content-security-policy": STATIC_CSP,
+                        "x-content-type-options": "nosniff",
+                        "cache-control": "no-store",
+                    },
+                )
+            finally:
+                response.dispose()
+        except Exception:
+            self.record_fault("document-not-ready")
+            route.abort()
+
+    def guard(self, condition=True, code="application-error", message="Browser guard failed."):
+        if self.faults:
+            raise ReplayGuard(self.stage, self.faults[0], "Browser reported an operational fault.")
+        if self.document is not None:
+            self.guard_document()
+        if time.monotonic() >= self.deadline:
+            raise ReplayGuard(self.stage, "timeout", "The keyboard path ran out of time.")
+        if not condition:
+            raise ReplayGuard(self.stage, code, message)
+
+    def guard_document(self):
+        if self.page.url != self.url or not self.page.evaluate(
+            "(el) => el === document.documentElement", self.document
+        ):
+            raise ReplayGuard(self.stage, "scope-denied", "The original document changed.")
+
+    def start(self):
+        self.guard()
+        response = self.page.goto(self.url, wait_until="load", timeout=STARTUP_MS)
+        self.document = self.page.evaluate_handle("() => document.documentElement")
+        self.deadline = time.monotonic() + PATH_MS / 1000
+        self.guard(
+            response is not None and response.ok and len(self.page.frames) == 1,
+            "document-not-ready",
+            "The reviewed entry did not load.",
+        )
+        self.guard(not self.modals(), "preexisting-dialog", "A modal was open before activation.")
+
+    def active(self):
+        return self.page.evaluate_handle("() => document.activeElement")
+
+    def modals(self):
+        handles = self.page.locator(
+            'dialog[open], [role="dialog"][aria-modal="true"]'
+        ).element_handles()
+        visible = []
+        for handle in handles:
+            if self.page.evaluate(VISIBLE_DIALOG_JS, handle)["visible"]:
+                visible.append(handle)
+            else:
+                handle.dispose()
+        return visible
+
+    def resolve(self, target, *, allow_missing=False, enabled=True):
+        role, name, anchor = target
+        scope = self.page
+        if anchor is not None:
+            kind, label = anchor
+            if kind == "row_header":
+                header = self.page.get_by_role("rowheader", name=label, exact=True)
+                scopes = self.page.get_by_role("row").filter(has=header)
+            else:
+                scopes = self.page.get_by_role(
+                    {"group_name": "group", "dialog_name": "dialog"}[kind],
+                    name=label,
+                    exact=True,
+                )
+            visible = [item for item in scopes.all() if visible_elements(self.page, item)]
+            if not visible and allow_missing:
+                return None
+            self.guard(
+                len(visible) == 1,
+                "ambiguous-subject" if visible else "target-missing",
+                f"Expected one visible context for {target!r}.",
+            )
+            scope = visible[0]
+            if kind == "row_header":
+                self.guard(
+                    len(visible_elements(self.page, scope.get_by_role("rowheader"))) == 1,
+                    "ambiguous-subject",
+                    f"Expected one visible row header in {label!r}.",
+                )
+        matches = visible_elements(self.page, scope.get_by_role(role, name=name, exact=True))
+        if not matches and allow_missing:
+            return None
+        self.guard(
+            len(matches) == 1,
+            "ambiguous-subject" if matches else "target-missing",
+            f"Expected one visible control matching {target!r}.",
+        )
+        handle = matches[0]
+        self.guard(
+            not enabled or handle.is_enabled(), "unsupported-target", f"{target!r} is disabled."
+        )
+        return handle
+
+    def press(self, key):
+        self.guard(self.keys < MAX_KEYS, "action-limit", "Physical key budget exhausted.")
+        self.keys += 1
+        self.page.keyboard.press(key)
+
+    def navigate(self, actions, modal=None, known_subjects=()):
+        visited = [self.active()]
+        for op, value in actions:
+            target = self.resolve(value) if op == "tab_until" else None
+            for _ in range(MAX_TABS if target is not None else 1):
+                if target is not None and same_node(self.page, self.active(), target):
+                    break
+                self.press("Tab" if target is not None else value)
+                self.page.wait_for_timeout(15)
+                if modal is None:
+                    self.guard(
+                        not self.modals(), "preexisting-dialog", "Navigation opened a modal."
+                    )
+                else:
+                    self.check_dialog(modal, known_subjects)
+                active = self.active()
+                if target is not None and same_node(self.page, active, target):
+                    current = self.resolve(value)
+                    self.guard(
+                        same_node(self.page, current, target),
+                        "identity-unstable",
+                        "The navigation target was replaced.",
+                    )
+                    visited.append(active)
+                    break
+                self.guard(
+                    not any(same_node(self.page, active, previous) for previous in visited),
+                    "cycle",
+                    "Keyboard focus revisited a control.",
+                )
+                visited.append(active)
+            else:
+                self.guard(target is None, "action-limit", f"Could not Tab to {value!r}.")
+
+    def ax_nodes(self):
+        nodes = self.cdp.send("Accessibility.getFullAXTree")["nodes"]
+        self.guard(
+            len(nodes) <= MAX_AX_NODES, "budget-exhausted", "Accessibility tree exceeded its limit."
+        )
+        return nodes
+
+    def check_dialog(self, modal, known_subjects=()):
+        visible = self.modals()
+        exact = visible_elements(
+            self.page, self.page.get_by_role("dialog", name=DIALOG, exact=True)
+        )
+        self.guard(
+            len(visible) == len(exact) == 1
+            and same_node(self.page, modal, visible[0])
+            and same_node(self.page, modal, exact[0]),
+            "identity-unstable",
+            f"Expected the same visible modal named {DIALOG!r}.",
+        )
+        self.guard(
+            self.page.evaluate(
+                "(dlg) => document.activeElement !== dlg && dlg.contains(document.activeElement)",
+                modal,
+            ),
+            "focus-not-inside-dialog",
+            f"Focus must be inside {DIALOG!r}.",
+        )
+        scope = self.page.get_by_role("dialog", name=DIALOG, exact=True)
+        headings = [
+            normalize_accessible_name(handle.inner_text())
+            for handle in visible_elements(self.page, scope.get_by_role("heading"))
+        ]
+        subject = TRIGGER[2][1]
+        rivals = set(known_subjects) - {subject}
+        has_exact_heading = headings.count(subject) == 1
+        if SUBJECT_PROOF == "heading_exact_subject":
+            proved = has_exact_heading
+        else:
+            proved = not has_exact_heading and contains_delimited_subject(
+                DIALOG, subject, known_subjects=rivals
+            )
+        self.guard(
+            proved and not (set(headings) & rivals),
+            "subject-unverified",
+            f"The modal did not prove subject {subject!r}.",
+        )
+
+    def wait_for_modal(self, *, open_expected):
+        deadline = time.monotonic() + STAGE_MS / 1000
+        while True:
+            self.guard()
+            visible = self.modals()
+            self.guard(len(visible) <= 1, "multiple-dialogs", "More than one modal is visible.")
+            if bool(visible) == open_expected:
+                return visible[0] if visible else None
+            self.guard(
+                time.monotonic() < deadline,
+                "dialog-not-open" if open_expected else "dialog-not-closed",
+                "The modal did not reach the expected visibility before the deadline.",
+            )
+            self.page.wait_for_timeout(20)
+
+    def settle(self, invoker):
+        started = time.monotonic()
+        samples = []
+        while True:
+            self.guard()
+            now = time.monotonic()
+            probe = self.page.evaluate(SETTLE_JS, invoker)
+            self.guard(not probe["visible_dialogs"], "dialog-not-closed", "A modal reopened.")
+            self.guard(
+                probe["doc_connected"]
+                and probe["active_connected"]
+                and not probe["in_shadow_root"],
+                "identity-unstable",
+                "Focus left the supported document.",
+            )
+            if samples:
+                self.guard(
+                    now - samples[-1][0] <= SAMPLE_MS / 1000,
+                    "identity-unstable",
+                    "Focus sampling exceeded the permitted interval.",
+                )
+                self.guard(
+                    samples[-1][2] or not probe["invoker_connected"],
+                    "identity-unstable",
+                    "The opener reconnected while focus settled.",
+                )
+            samples.append((now, self.active(), probe["invoker_connected"]))
+            if now - started >= SETTLE_MS / 1000:
+                break
+            self.page.wait_for_timeout(min(25, SAMPLE_MS))
+        last_time, last_handle, connected = samples[-1]
+        stable_since = last_time
+        for at, handle, _ in reversed(samples[:-1]):
+            if not same_node(self.page, handle, last_handle):
+                break
+            stable_since = at
+        self.guard(
+            last_time - stable_since >= STABLE_MS / 1000,
+            "identity-unstable",
+            "Focus did not stay on one element for the required tail.",
+        )
+        return last_handle, connected
+
+    def active_identity(self, handle):
+        if self.page.evaluate("(el) => el === document.body", handle):
+            return "body"
+        nodes = self.ax_nodes()
+        focused = [
+            node
+            for node in nodes
+            if not node.get("ignored")
+            and ax_value(node, "role") == "button"
+            and any(
+                item["name"] == "focused" and item["value"]["value"]
+                for item in node.get("properties", ())
+            )
+        ]
+        self.guard(
+            len(focused) == 1, "unsupported-target", "Final focus has no unique button identity."
+        )
+        node = focused[0]
+        index = {item["nodeId"]: item for item in nodes}
+        anchor = None
+        parent = index.get(node.get("parentId"))
+        while parent is not None:
+            role = ax_value(parent, "role")
+            if not parent.get("ignored") and role == "group":
+                anchor = ("group_name", target_name(parent))
+                break
+            if not parent.get("ignored") and role == "row":
+                descendants = list(parent.get("childIds", ()))
+                names = []
+                while descendants:
+                    child = index[descendants.pop()]
+                    if child.get("ignored") or ax_value(child, "role") == "row":
+                        continue
+                    if ax_value(child, "role") == "rowheader":
+                        names.append(target_name(child))
+                    else:
+                        descendants.extend(child.get("childIds", ()))
+                self.guard(
+                    len(names) <= 1, "ambiguous-subject", "Final row has several row headers."
+                )
+                if names:
+                    anchor = ("row_header", names[0])
+                    break
+            parent = index.get(parent.get("parentId"))
+        target = ("button", target_name(node), anchor)
+        resolved = self.resolve(target, enabled=False)
+        self.guard(
+            same_node(self.page, resolved, handle), "identity-unstable", "Final focus changed."
+        )
+        return target
+
+    def check_return(self, invoker, handle, connected):
+        actual = self.active_identity(handle)
+        current_opener = self.resolve(TRIGGER, allow_missing=True, enabled=False)
+        if connected and current_opener is not None:
+            self.guard(
+                same_node(self.page, invoker, current_opener),
+                "identity-unstable",
+                "The opener was replaced.",
+            )
+        elif current_opener is not None:
+            self.guard(False, "identity-unstable", "A replacement opener appeared.")
+        if connected and same_node(self.page, invoker, handle) and actual == TRIGGER:
+            expected = TRIGGER
+        elif ALTERNATIVE is not None and same_node(self.page, self.resolve(ALTERNATIVE), handle):
+            expected = ALTERNATIVE
+        else:
+            self.guard(connected, "opener-removed", "The original opener was removed.")
+            self.guard(
+                current_opener is not None, "unsupported-target", "The original opener is hidden."
+            )
+            self.guard(
+                REPORTED_WRONG is None or actual == REPORTED_WRONG,
+                "different-mismatch",
+                "Focus differs from the specific reported destination.",
+            )
+            expected = TRIGGER
+        self.guard(
+            same_node(self.page, self.active(), handle)
+            and self.page.evaluate("(el) => el.isConnected", invoker) == connected
+            and not self.modals(),
+            "identity-unstable",
+            "The final focus or modal changed during verification.",
+        )
+        return expected, actual
+
+    def exercise(self):
+        self.start()
+        self.resolve(TRIGGER)
+        known_subjects = {
+            target_name(node)
+            for node in self.ax_nodes()
+            if not node.get("ignored") and ax_value(node, "role") in ("rowheader", "group")
+        }
+
+        self.stage = "navigate"
+        self.navigate(BEFORE)
+        self.stage = "activate"
+        invoker = self.resolve(TRIGGER)
+        self.guard(
+            same_node(self.page, self.active(), invoker)
+            and self.active_identity(invoker) == TRIGGER,
+            "off-target-activation",
+            f"Focus must reach {TRIGGER!r} before activation.",
+        )
+        self.guard(
+            self.page.evaluate(FOCUS_INDICATOR_JS),
+            "focus-indicator-missing",
+            "Show focus on the opener.",
+        )
+        self.press(ACTIVATE)
+
+        self.stage = "open"
+        modal = self.wait_for_modal(open_expected=True)
+        self.check_dialog(modal, known_subjects)
+        self.stage = "dismiss"
+        self.navigate(INSIDE, modal, known_subjects)
+        self.check_dialog(modal, known_subjects)
+        if DISMISS_TARGET is not None:
+            target = self.resolve(DISMISS_TARGET)
+            self.guard(
+                same_node(self.page, self.active(), target),
+                "off-target-activation",
+                f"Focus must reach {DISMISS_TARGET!r} before dismissal.",
+            )
+            self.guard(
+                self.page.evaluate(FOCUS_INDICATOR_JS),
+                "focus-indicator-missing",
+                "Show focus on the dismiss control.",
+            )
+        self.press(DISMISS)
+
+        self.stage = "closed"
+        self.wait_for_modal(open_expected=False)
+        self.page.wait_for_timeout(25)
+        self.guard()
+
+        self.stage = "final"
+        handle, connected = self.settle(invoker)
+        return self.check_return(invoker, handle, connected)
+
+
+def test_focus_return(record_property):
+    """Activate the named opener, dismiss its modal, and verify focus return."""
+    url = entry_url()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(chromium_sandbox=True, timeout=STARTUP_MS + 5000)
+        try:
+            context = browser.new_context(
+                viewport={"width": 1280, "height": 800},
+                locale="en-US",
+                timezone_id="UTC",
+                service_workers="block",
+                accept_downloads=False,
+                reduced_motion="reduce",
+            )
+            interaction = Interaction(context, url)
+            try:
+                expected, actual = interaction.exercise()
+            finally:
+                context.close()
+                if interaction.faults:
+                    raise ReplayGuard(
+                        interaction.stage, interaction.faults[0], "Browser fault during replay."
+                    )
+        finally:
+            browser.close()
+
+    record_property(
+        "focuswitness",
+        {"stage": "final", "expected": focus_identity(expected), "actual": focus_identity(actual)},
+    )
+    if actual != expected:
+        raise FocusReturnMismatch(expected, actual)
