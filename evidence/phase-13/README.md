@@ -54,13 +54,11 @@ The installed schema, adapter and setup catalog blob hashes respectively are `e4
 
 The current [contribution guide](https://github.com/openminion/openminion/blob/dev/CONTRIBUTING.md) and [code quality guide](https://github.com/openminion/openminion/blob/dev/CODE_QUALITY.md) specify provider-free `make ci-check` and branch workflow. The [security policy](https://github.com/openminion/openminion/blob/dev/SECURITY.md) calls for private reporting of vulnerabilities. The finding is currently an interoperability observation. The contribution bonus remains unclaimed.
 
-## Pending bounded live contrast
+## Bounded live contrast
 
-Phase 11 and Phase 12 use different prompts, tool histories and finalization modes. They cannot establish whether supplying an inline JSON schema changes output validity for an otherwise identical short Gemini SDK turn. The proposed controlled contrast sends the same synthetic Cedar row and ID `c_37` to Gemini 3.5 Flash-Lite twice, with fresh sessions, no tools, the same prompt and the same output type. The control omits the inline provider schema. The experimental condition includes it. Both run the same SDK output validation and whole-JSON application check.
+The operator authorized a single two-request run from `98c53a5` on December 16, 2026 using the existing billing-disabled Gemini project. Both OpenMinion 0.1.26 turns used Gemini 3.5 Flash-Lite, the same Cedar prompt with expected ID `c_37`, the same `Answer` type and validators, fresh sessions and zero tools. The runner makes one request per condition, waits 16 seconds after the control returns, and enforces a 60-second deadline and 128 output-plus-thinking token cap per condition. Both conditions passed the request count, HTTP and wire shape stop checks. No retries, fallback or connectivity probes ran. [Runner](../../probes/sdk_matrix.py) · [Live receipt](live-schema-contrast.json)
 
-- **Measurement** Record the wire schema name or its absence, HTTP status, SDK typed answer validity, exact whole JSON validity and selected ID, reported usage, and elapsed time. A valid answer in both arms is an interpretable observed tie for this fixture. The local synthetic comparison confirmed the schema toggle, with 9,056 and 9,234 request body bytes respectively.
-- **Budget** One request per condition, two total, sequential with at least 16 seconds between conditions, 60 seconds per turn, and 128 requested output-plus-thinking tokens per request. Estimated combined input is 4,000–6,000 tokens. The output-plus-thinking ceiling is 256. The runner stops if the first condition lacks exactly one recorded start or HTTP 200, and uses the pinned billing-disabled Gemini profile.
-- **Command after authorization** Supply the existing approved `GEMINI_API_KEY` privately in the shell. From the checkout root, use a fresh output directory.
+The documented command ran from the checkout root with a fresh output directory. The existing `load_key` helper read only `GEMINI_API_KEY` from the ignored `.env` into the command environment.
 
 ```bash
 mkdir -p .runtime
@@ -68,4 +66,15 @@ env -u GROQ_API_KEY -u OPENAI_API_KEY .venv/bin/python -m probes.sdk_matrix \
   --profile examples/gemini.json --live-schema-contrast --out .runtime/phase13-live-schema
 ```
 
-**NO-GO for the Phase 13 exit gate.** The offline matrix, maintainer notes and upstream triage are complete. The required genuine controlled contrast is awaiting explicit operator authorization. The original Phase 12 archives remain the source of comparison and were verified against `70727b7`.
+The command exited 0 in about 31 seconds. Each condition recorded one request start, one HTTP 200 receipt and an empty tool list. Request ID hashes were null in both receipts. Latency measures the entire SDK condition.
+
+| Condition | HTTP | Wire schema and body size | SDK typed validity | Whole-JSON validity | Selected ID | Prompt / completion / thinking / total tokens | Latency |
+|---|---:|---|---|---|---|---|---:|
+| Control | 200 | Absent, 9,056 bytes | `invalid-output` before any typed result reached the probe | Check did not run | No validated ID | 2,209 / 124 / 0 / 2,333 | 7.611 s |
+| Experimental | 200 | `Answer`, 9,234 bytes | SDK completed and returned a schema-valid typed result | Indeterminate from the receipt | Typed ID differed from `c_37` (value unrecorded) | 2,203 / 19 / 0 / 2,222 | 6.986 s |
+
+The control's wire receipt records `provider_error: other` despite HTTP 200. The native response path did not yield an accepted output, and the receipt does not identify the specific contract violation. The schema-enabled SDK result passed structural coercion because the installed `Agent` coerces output before returning and `Answer` accepts any string ID. Both match flags are false in both conditions. The whole-JSON flag combines structural validation with an ID equality check, and the probe discards the returned ID and terminal text. These observations establish a difference in SDK completion and a failed expected-ID check in both arms. One draw per condition leaves the effect of the schema on validity unresolved. [SDK result boundary](../../src/focuswitness/sdk.py) · [Probe](../../probes/sdk_matrix.py)
+
+The targeted offline pacing and stop check used `env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q tests/integration/test_sdk_probes.py -k live_probe_budget_pacing_and_pause_without_any_http`. It exited 0 with 2 passed and 2 deselected in 1.84 s. The receipt audit checked the pinned profile hash, two starts and HTTP receipts, schema toggle, empty tool inventories, usage and deadline bounds, and absence of the credential. The published receipt matches the private runtime receipt byte for byte. Its SHA-256 is `0657d2dad05ae348f3b83ebff57e86d36c056302ec8fa94fcbdbbdda91007e62`.
+
+**NO-GO for the Phase 13 exit gate.** The real contrast used both authorized requests and verified the wire schema toggle. The exact experimental ID and separate whole-JSON validity are required observations and remain unverified. Step 13.2 remains deferred. Any follow-up to resolve these observations needs independent validity and ID fields in the probe and separate live authorization. [Exit criteria](../../docs/planning/planning/PHASES_12_17.md#exit-gate-1)
