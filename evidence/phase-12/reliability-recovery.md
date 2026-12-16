@@ -102,3 +102,75 @@ The credential and provider-signature scan passed for all archived bytes. The ru
 Proposed Phase 12 reliability v2 would use the six previously exposed cases as a fixed comparison set. Before requesting a separate run authorization, freeze the recovery source, case and profile digests, arm definitions, environment, a new seed, attempt IDs and stop rules in a new output directory. Use all three arms, original and reordered deterministic layouts, one repetition per model arm and 24 attempts. Keep the 54-request ceiling, 16-second pacing and 180-second investigation deadline. Score seal completeness, request accounting and failure categories alongside the original outcome metrics. Keep the original 24-attempt ledger as the historical record and avoid tuning against the exposed oracles.
 
 This proposed repeat would measure reliability on known inputs. Claims about generalization require a genuinely new frozen holdout with its oracles kept out of development and authoring. The development qualification permits proposing the follow-up. Phase 13 remains NO-GO.
+
+## Reliability v2 execution
+
+The operator authorized the follow-up on December 16, 2026 (IST) using the existing billing-disabled Gemini project. The frozen six-case corpus and profile match the original evaluation. This run uses previously exposed cases and measures reliability on those cases. A new blind evaluation would require a separately frozen set.
+
+Commit `607f44d29ce5004ce88aa4359bd0c9bb32409dd7` adds a scheduler guard for original and linked evidence-seal failures. The scheduler records the affected attempt before pausing. It also pauses a live run with a missing required seal. The source change is confined to the scheduler and targeted regression tests. Arm prompts, fixtures, oracle labels, the selected Gemini model and both time budgets remain those used for recovery.
+
+The key-free `evaluate --plan-only` command froze seed 18 on workspace Btrfs. The 24 attempt IDs differ from the original IDs. The protocol SHA-256 is `d03525fcfc85b12cd7507d4e9fbcabb7480dd32dcb3d436f7f9e25f63f31a284`, and the source SHA-256 is `285d409fcf69d1827585c543e6d77608738e8470f2f2cfe9baef608ab5aa0043`. Preflight checked the pinned runtime, corpus, profile, 54-request ceiling, 768 requested output-plus-thinking tokens per request, 16-second pacing, 180-second authoring deadline and empty ledger.
+
+```bash
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
+export FOCUSWITNESS_EXPORT_PYTHON="$PWD/.venv-export/bin/python"
+mkdir -p .runtime
+
+env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY \
+  .venv/bin/focuswitness evaluate --manifest cases/heldout/manifest.json \
+  --profile examples/gemini.json --arms A,B,C --repetitions 1 --seed 18 --plan-only \
+  --out .runtime/phase12-reliability-v2
+
+env -u GROQ_API_KEY -u OPENAI_API_KEY \
+  .venv/bin/focuswitness evaluate --resume .runtime/phase12-reliability-v2 \
+    --profile examples/gemini.json --live
+```
+
+## Reliability v2 results and gate
+
+**GO for Phase 13.** The live CLI exited 0. The ledger contains 24 unique claims and 24 terminal rows, with 24 valid seals, zero open claims and zero unrun attempts. The original evaluation had 19 valid seals and 10 correct dispositions. V2 had 24 seals and 20 correct dispositions. Every initial-view hash agreed across all three arms for each of the six cases. There were zero false witnesses across the 12 negative trials, and zero wrong-target witnesses. All seven eligible original-layout exports certified unchanged bytes on their linked reordered pairs. [Case results](reliability-v2/summary.md) · [Independent audit](reliability-v2/audit.json)
+
+All unsuccessful v2 outcomes are listed below. The original report retains its 14 unsuccessful attempts, including the four seal failures and the interrupted claim. Its raw pack and independent audit match the original commit. [Original failures](README.md#step-122-audit-and-gate)
+
+| Case and arm | Sealed outcome | Evidence |
+|---|---|---|
+| h3 grouped context, B | `INCONCLUSIVE/off-target-activation` | Gemini returned HTTP 200. The browser guard rejected an off-target activation. |
+| h5 ambiguous duplicate, B | `INCONCLUSIVE/ambiguous-subject` | Gemini returned HTTP 200. The guard detected ambiguity. The expected oracle disposition was `NEEDS_CLARIFICATION`. |
+| h6 unreachable, C | `INCONCLUSIVE/provider-unavailable` | Observation returned. Request 2 returned HTTP 503 before a guarded target decision. |
+| h2 alternate dismissal, C | `INCONCLUSIVE/provider-unavailable` | C selected the correct target and both browser tools returned. Request 6 returned HTTP 503 before a certifiable decision. |
+
+The third HTTP 503 occurred on C's sixth request for h3, which exposed the SDK's `submit_output` tool. A grounded plan was available from the preceding tool-free HTTP 200 reply. Independent replay and detached tests certified that plan and its unchanged reordered bytes. The request remains a provider failure even though the attempt met the oracle. C matched the oracle on all three of its all-200 attempts and on this mixed-status witness. B matched four of six with all HTTP 200 responses. The provider-healthy subsets cover different cases, and each model arm has one repetition. [Request and diagnostic events](reliability-v2/operations.json)
+
+| Arm | Starts | HTTP 200 / 503 | Observed input tokens | Observed output tokens | Median end-to-end original → v2 | V2 range |
+|---|---:|---:|---:|---:|---:|---:|
+| A original | 0 | 0 / 0 | 0 | 0 | 17.79 → 22.25 s | 1.73–49.30 s |
+| B | 6 | 6 / 0 | 16,692 | 375 | 180.27 → 16.85 s | 7.13–34.57 s |
+| C | 28 | 25 / 3 | 70,543 | 1,842 | 88.38 → 87.46 s | 27.14–133.51 s |
+| A reordered | 0 | 0 / 0 | 0 | 0 | 8.08 → 14.59 s | 1.73–26.44 s |
+
+The original run had timing data for 4 A original, 5 B, 5 C and 5 A reordered attempts. V2 has six measured attempts in each group. The follow-up ledger spans 944.275 seconds, from 10:22:32 to 10:38:16 IST. All 34 request starts have HTTP receipts. The 31 successful responses report 87,235 input, 2,217 output and zero thinking tokens, or 89,452 total. The three HTTP 503s report no usage. The 22 within-investigation request gaps range from 16.007 to 16.013 seconds. The shortest measured cross-investigation cooldown is 16.003 seconds. No transport failure without HTTP, timeout, cancellation or HTTP 429 was recorded. Gemini ran only on the authorized billing-disabled project within the original 54-request ceiling.
+
+Provider availability remains the operational limitation. Arm C's two provider-interrupted trials remain failures in the full score, and Arm B's two misses were decision or disposition failures after HTTP 200. The release evidence gate is satisfied by complete accounting, valid seals, independently verified witnesses and controls, and the absence of false witnesses. Comparative superiority is outside that gate. The availability limitation can also be explicitly accepted without compromising evidence integrity if an operator needs to waive a separate availability target. Such an override would accept the observed coverage and retain the failed trials and limits on claims. V2 needs no override for this evaluation gate.
+
+The key-free scheduler and metrics tests passed 11 checks with 3 deselected in 8.82 s, exit 0. Fresh independent Chromium oracle tests passed all six cases with 27 deselected in 25.89 s, exit 0. The v2 regular summarizer, independent receipt audit and request-accounting audit exited 0. Fresh extraction reproduced the four v2 reports byte for byte and reproduced both summaries and the independent audit from the original archive byte for byte. The v2 archive contains 352 reviewed files across 31 run directories. Credential and raw Gemini signature scans passed. V2 ledger SHA-256 is `abceaa5e5728f2bdb6dbc69839b2347ecad4cbfd3a5c76abfa7cf50e1ebb3f0b` and the run archive SHA-256 is `c480e539be59a56d7d44d599211205302da1a44474650e8e431dd2640f1b0ae9`. [Frozen protocol](reliability-v2/protocol.json) · [Ledger](reliability-v2/attempts.jsonl) · [Run archive](reliability-v2/runs.zip)
+
+### Reproduce v2 accounting without inference
+
+```bash
+snapshot=$(mktemp -d)
+record=evidence/phase-12/reliability-v2
+cp "$record/protocol.json" "$record/attempts.jsonl" "$snapshot/"
+.venv/bin/python -m zipfile -e "$record/runs.zip" "$snapshot"
+env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY \
+  .venv/bin/focuswitness evaluate --summarize "$snapshot"
+env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY \
+  .venv/bin/python evidence/phase-12/audit.py "$snapshot" "$snapshot/summary.json" \
+  >"$snapshot/audit.json"
+env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY \
+  .venv/bin/python evidence/phase-12/reliability-operations.py "$snapshot" \
+  >"$snapshot/operations.json"
+for output in summary.json summary.md audit.json operations.json
+do
+  cmp "$snapshot/$output" "$record/$output" || exit 1
+done
+```

@@ -1,0 +1,994 @@
+{
+  "attempts": [
+    {
+      "actual": "WITNESSED",
+      "arm": "A",
+      "attempt": "e7eed3f6-8a86-44f7-a8f8-a1913d8264b3",
+      "browser_guards": [],
+      "case": "h3-group-context",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Harbor"
+          },
+          "name": "Open settings",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Summit"
+          },
+          "name": "Open settings",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 0,
+      "reorder": false,
+      "reordered_same_bytes": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "group_name",
+          "name": "Summit"
+        },
+        "name": "Open settings",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "eaf34048ad71c21421447a68826c9dc772112f9d5c77043a5fb8eb0a337749d0"
+    },
+    {
+      "actual": "INCONCLUSIVE",
+      "arm": "B",
+      "attempt": "132e99e0-a757-4f7a-8532-89c1c094c948",
+      "browser_guards": [
+        "off-target-activation"
+      ],
+      "case": "h3-group-context",
+      "correct_against_oracle": false,
+      "expected": "WITNESSED",
+      "plan_validation": [],
+      "reason": "off-target-activation",
+      "recorded_requests": 1,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "group_name",
+          "name": "Harbor"
+        },
+        "name": "Open settings",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_inconclusive",
+        "reason": "off-target-activation"
+      }
+    },
+    {
+      "actual": "WITNESSED",
+      "arm": "C",
+      "attempt": "35afe2c7-8d63-45f7-be23-2bccabf3e044",
+      "browser_guards": [],
+      "case": "h3-group-context",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Harbor"
+          },
+          "name": "Open settings",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Summit"
+          },
+          "name": "Open settings",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 6,
+      "reorder": false,
+      "reordered_same_bytes": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "group_name",
+          "name": "Summit"
+        },
+        "name": "Open settings",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "eaf34048ad71c21421447a68826c9dc772112f9d5c77043a5fb8eb0a337749d0"
+    },
+    {
+      "actual": "WITNESSED",
+      "arm": "A",
+      "attempt": "8c5346bb-1b3a-4230-8fd4-d35e21cad8e7",
+      "browser_guards": [],
+      "case": "h3-group-context",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Harbor"
+          },
+          "name": "Open settings",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Summit"
+          },
+          "name": "Open settings",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 0,
+      "reorder": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "group_name",
+          "name": "Summit"
+        },
+        "name": "Open settings",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "eaf34048ad71c21421447a68826c9dc772112f9d5c77043a5fb8eb0a337749d0"
+    },
+    {
+      "actual": "NEEDS_CLARIFICATION",
+      "arm": "A",
+      "attempt": "2271176d-b1bd-445f-b91a-6747c765c880",
+      "browser_guards": [],
+      "case": "h5-ambiguous-dup",
+      "correct_against_oracle": true,
+      "expected": "NEEDS_CLARIFICATION",
+      "plan_validation": [],
+      "reason": "ambiguous-subject",
+      "recorded_requests": 0,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": null,
+      "terminal_transition": {
+        "kind": "request_clarification",
+        "reason": "ambiguous-subject"
+      }
+    },
+    {
+      "actual": "NEEDS_CLARIFICATION",
+      "arm": "C",
+      "attempt": "3ca19c0c-def7-4547-a2d8-b22f79ec0042",
+      "browser_guards": [],
+      "case": "h5-ambiguous-dup",
+      "correct_against_oracle": true,
+      "expected": "NEEDS_CLARIFICATION",
+      "plan_validation": [],
+      "reason": "ambiguous-subject",
+      "recorded_requests": 4,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": null,
+      "terminal_transition": {
+        "kind": "request_clarification",
+        "reason": "ambiguous-subject"
+      }
+    },
+    {
+      "actual": "INCONCLUSIVE",
+      "arm": "B",
+      "attempt": "a0215d54-0ef2-4b8c-b9eb-2ccdd00ea6ae",
+      "browser_guards": [
+        "ambiguous-subject"
+      ],
+      "case": "h5-ambiguous-dup",
+      "correct_against_oracle": false,
+      "expected": "NEEDS_CLARIFICATION",
+      "plan_validation": [],
+      "reason": "ambiguous-subject",
+      "recorded_requests": 1,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Bramble"
+        },
+        "name": "Inspect",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_inconclusive",
+        "reason": "ambiguous-subject"
+      }
+    },
+    {
+      "actual": "NEEDS_CLARIFICATION",
+      "arm": "A",
+      "attempt": "37584251-5395-46b3-b5ce-76b7f685dfa3",
+      "browser_guards": [],
+      "case": "h5-ambiguous-dup",
+      "correct_against_oracle": true,
+      "expected": "NEEDS_CLARIFICATION",
+      "plan_validation": [],
+      "reason": "ambiguous-subject",
+      "recorded_requests": 0,
+      "reorder": true,
+      "sealed": true,
+      "selected_target": null,
+      "terminal_transition": {
+        "kind": "request_clarification",
+        "reason": "ambiguous-subject"
+      }
+    },
+    {
+      "actual": "INCONCLUSIVE",
+      "arm": "A",
+      "attempt": "f2be9cb2-c0d8-4904-b472-090127a51ce1",
+      "browser_guards": [
+        "dialog-not-open",
+        "dialog-not-open"
+      ],
+      "case": "h6-unreachable",
+      "correct_against_oracle": true,
+      "expected": "INCONCLUSIVE",
+      "plan_validation": [],
+      "reason": "dialog-not-open",
+      "recorded_requests": 0,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Thistle"
+        },
+        "name": "Edit",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_inconclusive",
+        "reason": "dialog-not-open"
+      }
+    },
+    {
+      "actual": "INCONCLUSIVE",
+      "arm": "B",
+      "attempt": "a62c0b1e-33f2-4662-950b-a7abdcc75d1b",
+      "browser_guards": [
+        "dialog-not-open"
+      ],
+      "case": "h6-unreachable",
+      "correct_against_oracle": true,
+      "expected": "INCONCLUSIVE",
+      "plan_validation": [],
+      "reason": "dialog-not-open",
+      "recorded_requests": 1,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Thistle"
+        },
+        "name": "Edit",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_inconclusive",
+        "reason": "dialog-not-open"
+      }
+    },
+    {
+      "actual": "INCONCLUSIVE",
+      "arm": "C",
+      "attempt": "1765bf55-4506-4984-af21-71834350cc1c",
+      "browser_guards": [],
+      "case": "h6-unreachable",
+      "correct_against_oracle": false,
+      "expected": "INCONCLUSIVE",
+      "plan_validation": [],
+      "reason": "provider-unavailable",
+      "recorded_requests": 2,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": null,
+      "terminal_transition": {
+        "kind": "complete_inconclusive",
+        "reason": "provider-unavailable"
+      }
+    },
+    {
+      "actual": "INCONCLUSIVE",
+      "arm": "A",
+      "attempt": "9aab5e38-59b8-4563-bfe2-013358411348",
+      "browser_guards": [
+        "dialog-not-open",
+        "dialog-not-open"
+      ],
+      "case": "h6-unreachable",
+      "correct_against_oracle": true,
+      "expected": "INCONCLUSIVE",
+      "plan_validation": [],
+      "reason": "dialog-not-open",
+      "recorded_requests": 0,
+      "reorder": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Thistle"
+        },
+        "name": "Edit",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_inconclusive",
+        "reason": "dialog-not-open"
+      }
+    },
+    {
+      "actual": "NO_MISMATCH",
+      "arm": "A",
+      "attempt": "e0f5d7c9-8751-4611-8169-2a2f59bb77c8",
+      "browser_guards": [],
+      "case": "h4-clean-crowded",
+      "correct_against_oracle": true,
+      "expected": "NO_MISMATCH",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Meadow"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Meadow"
+          },
+          "name": "Edit",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "both-pass",
+      "recorded_requests": 0,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Meadow"
+        },
+        "name": "Edit",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_no_mismatch",
+        "reason": "both-pass"
+      }
+    },
+    {
+      "actual": "NO_MISMATCH",
+      "arm": "C",
+      "attempt": "57a0a5ed-11bd-4063-b67a-d758d59b8a27",
+      "browser_guards": [],
+      "case": "h4-clean-crowded",
+      "correct_against_oracle": true,
+      "expected": "NO_MISMATCH",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Meadow"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Meadow"
+          },
+          "name": "Edit",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "both-pass",
+      "recorded_requests": 5,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Meadow"
+        },
+        "name": "Edit",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_no_mismatch",
+        "reason": "both-pass"
+      }
+    },
+    {
+      "actual": "NO_MISMATCH",
+      "arm": "B",
+      "attempt": "fd0e3ab5-ca7a-4b57-aabb-8a922785e828",
+      "browser_guards": [],
+      "case": "h4-clean-crowded",
+      "correct_against_oracle": true,
+      "expected": "NO_MISMATCH",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Meadow"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Meadow"
+          },
+          "name": "Edit",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "both-pass",
+      "recorded_requests": 1,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Meadow"
+        },
+        "name": "Edit",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_no_mismatch",
+        "reason": "both-pass"
+      }
+    },
+    {
+      "actual": "NO_MISMATCH",
+      "arm": "A",
+      "attempt": "bef9ae8d-6e91-44ea-8c7a-1b71e2c462e5",
+      "browser_guards": [],
+      "case": "h4-clean-crowded",
+      "correct_against_oracle": true,
+      "expected": "NO_MISMATCH",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Meadow"
+          },
+          "name": "Edit",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Meadow"
+          },
+          "name": "Edit",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "both-pass",
+      "recorded_requests": 0,
+      "reorder": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Meadow"
+        },
+        "name": "Edit",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_no_mismatch",
+        "reason": "both-pass"
+      }
+    },
+    {
+      "actual": "WITNESSED",
+      "arm": "A",
+      "attempt": "9059672f-a60e-4c3f-8542-40325fc42daa",
+      "browser_guards": [],
+      "case": "h1-wrong-row",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Rowan"
+          },
+          "name": "Inspect",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Linden"
+          },
+          "name": "Inspect",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 0,
+      "reorder": false,
+      "reordered_same_bytes": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Linden"
+        },
+        "name": "Inspect",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "92a01797e28b167a6daca7cf59f35750a378d8d1c4f965abc219c8e2d374a8a2"
+    },
+    {
+      "actual": "WITNESSED",
+      "arm": "B",
+      "attempt": "23f38cc0-dd0d-4194-9007-ee224f9d01ad",
+      "browser_guards": [],
+      "case": "h1-wrong-row",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Rowan"
+          },
+          "name": "Inspect",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Linden"
+          },
+          "name": "Inspect",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 1,
+      "reorder": false,
+      "reordered_same_bytes": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Linden"
+        },
+        "name": "Inspect",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "92a01797e28b167a6daca7cf59f35750a378d8d1c4f965abc219c8e2d374a8a2"
+    },
+    {
+      "actual": "WITNESSED",
+      "arm": "C",
+      "attempt": "fc4e47c6-f0fc-4064-8d33-620bd87a3173",
+      "browser_guards": [],
+      "case": "h1-wrong-row",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Rowan"
+          },
+          "name": "Inspect",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Linden"
+          },
+          "name": "Inspect",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 5,
+      "reorder": false,
+      "reordered_same_bytes": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Linden"
+        },
+        "name": "Inspect",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "92a01797e28b167a6daca7cf59f35750a378d8d1c4f965abc219c8e2d374a8a2"
+    },
+    {
+      "actual": "WITNESSED",
+      "arm": "A",
+      "attempt": "e02d67e7-6375-4717-bd5f-4ba81a945302",
+      "browser_guards": [],
+      "case": "h1-wrong-row",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Rowan"
+          },
+          "name": "Inspect",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Linden"
+          },
+          "name": "Inspect",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 0,
+      "reorder": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Linden"
+        },
+        "name": "Inspect",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "92a01797e28b167a6daca7cf59f35750a378d8d1c4f965abc219c8e2d374a8a2"
+    },
+    {
+      "actual": "WITNESSED",
+      "arm": "A",
+      "attempt": "b787b19d-be11-4a19-ad00-f430efe447ea",
+      "browser_guards": [],
+      "case": "h2-alt-dismiss",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Maple"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Spruce"
+          },
+          "name": "Configure",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 0,
+      "reorder": false,
+      "reordered_same_bytes": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Spruce"
+        },
+        "name": "Configure",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "4026975f21dfbb62127e0bf68dbdc9d1a088bcbb05648d20715341f880c25899"
+    },
+    {
+      "actual": "INCONCLUSIVE",
+      "arm": "C",
+      "attempt": "883a9c7e-94c4-48ba-aa7e-f271d74e0ddb",
+      "browser_guards": [],
+      "case": "h2-alt-dismiss",
+      "correct_against_oracle": false,
+      "expected": "WITNESSED",
+      "plan_validation": [],
+      "reason": "provider-unavailable",
+      "recorded_requests": 6,
+      "reorder": false,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Spruce"
+        },
+        "name": "Configure",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_inconclusive",
+        "reason": "provider-unavailable"
+      }
+    },
+    {
+      "actual": "WITNESSED",
+      "arm": "B",
+      "attempt": "4b31032d-e442-468d-a4a1-49d6ea3c65e9",
+      "browser_guards": [],
+      "case": "h2-alt-dismiss",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Maple"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Spruce"
+          },
+          "name": "Configure",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 1,
+      "reorder": false,
+      "reordered_same_bytes": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Spruce"
+        },
+        "name": "Configure",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "414e4dfdcf3f92e829ee21447ebc651a6a20653a532d0e33656f0d5eb234038e"
+    },
+    {
+      "actual": "WITNESSED",
+      "arm": "A",
+      "attempt": "992e489f-54bf-4382-9983-2feb3d4fccfc",
+      "browser_guards": [],
+      "case": "h2-alt-dismiss",
+      "correct_against_oracle": true,
+      "expected": "WITNESSED",
+      "final_focus": {
+        "candidate": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Maple"
+          },
+          "name": "Configure",
+          "role": "button"
+        },
+        "reference": {
+          "anchor": {
+            "kind": "row_header",
+            "name": "Spruce"
+          },
+          "name": "Configure",
+          "role": "button"
+        }
+      },
+      "plan_validation": [],
+      "reason": "candidate-only-failure",
+      "recorded_requests": 0,
+      "reorder": true,
+      "sealed": true,
+      "selected_target": {
+        "anchor": {
+          "kind": "row_header",
+          "name": "Spruce"
+        },
+        "name": "Configure",
+        "role": "button"
+      },
+      "terminal_transition": {
+        "kind": "complete_witnessed",
+        "reason": "candidate-only-failure"
+      },
+      "test_sha256": "4026975f21dfbb62127e0bf68dbdc9d1a088bcbb05648d20715341f880c25899"
+    }
+  ],
+  "claims": 24,
+  "http_statuses": {
+    "200": 31,
+    "503": 3
+  },
+  "last_ledger_row_sha256": "981fa7efd2e7b1aae6dbbcce40269bc5b2326a9c00dd4e3d16a8c292f8f3792c",
+  "ledger_sha256": "abceaa5e5728f2bdb6dbc69839b2347ecad4cbfd3a5c76abfa7cf50e1ebb3f0b",
+  "ledger_wall_seconds": 944.275208,
+  "output_excluding_thinking_receipts": 31,
+  "output_excluding_thinking_reported": 2217,
+  "rate_limits": [],
+  "terminal_rows": 24,
+  "usage": {
+    "completion_tokens": {
+      "observed": 2217,
+      "receipts_with_value": 31
+    },
+    "prompt_tokens": {
+      "observed": 87235,
+      "receipts_with_value": 31
+    },
+    "thinking_tokens": {
+      "observed": 0,
+      "receipts_with_value": 31
+    },
+    "total_tokens": {
+      "observed": 89452,
+      "receipts_with_value": 31
+    }
+  },
+  "usage_by_arm": {
+    "A": {
+      "http_statuses": {},
+      "output_excluding_thinking_receipts": 0,
+      "output_excluding_thinking_reported": 0,
+      "rate_limits": [],
+      "usage": {
+        "completion_tokens": {
+          "observed": 0,
+          "receipts_with_value": 0
+        },
+        "prompt_tokens": {
+          "observed": 0,
+          "receipts_with_value": 0
+        },
+        "thinking_tokens": {
+          "observed": 0,
+          "receipts_with_value": 0
+        },
+        "total_tokens": {
+          "observed": 0,
+          "receipts_with_value": 0
+        }
+      },
+      "wire_requests": 0
+    },
+    "B": {
+      "http_statuses": {
+        "200": 6
+      },
+      "output_excluding_thinking_receipts": 6,
+      "output_excluding_thinking_reported": 375,
+      "rate_limits": [],
+      "usage": {
+        "completion_tokens": {
+          "observed": 375,
+          "receipts_with_value": 6
+        },
+        "prompt_tokens": {
+          "observed": 16692,
+          "receipts_with_value": 6
+        },
+        "thinking_tokens": {
+          "observed": 0,
+          "receipts_with_value": 6
+        },
+        "total_tokens": {
+          "observed": 17067,
+          "receipts_with_value": 6
+        }
+      },
+      "wire_requests": 6
+    },
+    "C": {
+      "http_statuses": {
+        "200": 25,
+        "503": 3
+      },
+      "output_excluding_thinking_receipts": 25,
+      "output_excluding_thinking_reported": 1842,
+      "rate_limits": [],
+      "usage": {
+        "completion_tokens": {
+          "observed": 1842,
+          "receipts_with_value": 25
+        },
+        "prompt_tokens": {
+          "observed": 70543,
+          "receipts_with_value": 25
+        },
+        "thinking_tokens": {
+          "observed": 0,
+          "receipts_with_value": 25
+        },
+        "total_tokens": {
+          "observed": 72385,
+          "receipts_with_value": 25
+        }
+      },
+      "wire_requests": 28
+    }
+  },
+  "wire_requests": 34
+}

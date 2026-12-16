@@ -2,9 +2,35 @@
 
 Phase 12 compares regression authoring on corpus v2. The hosted profile is Gemini `gemini-3.5-flash-lite` in `examples/gemini.json`. This replaces the Groq profile named in the historical work order. The operator authorized entering Phase 12 with the Step 5.2 Groq matrix and Step 6.2 hidden-Cancel live case still outstanding. [Phase 11 handoff](../evidence/phase-11/gemini-recovery.md#earlier-live-gates)
 
+## Reliability v2 follow-up
+
+**GO for Phase 13.** The follow-up used the six previously exposed cases, one repetition per model arm, both deterministic layouts and seed 18. All 24 scheduled attempts produced terminal rows and valid seals, including the four unsuccessful outcomes. Zero attempts remain unrun. Independent audit reproduced the oracle scores and all seven original-layout witnesses passed unchanged on the reordered pairs. These results measure reliability on known cases. Generalization to unseen cases requires a new frozen holdout. [Reliability report](../evidence/phase-12/reliability-recovery.md#reliability-v2-results-and-gate)
+
+| Original-layout metric | A · Deterministic | B · One-shot Gemini | C · Interactive Gemini |
+|---|---:|---:|---:|
+| Correct disposition | 4/6 → 6/6 | 1/6 → 4/6 | 0/6 → 4/6 |
+| Target accuracy | 3/5 → 5/5 | 1/5 → 4/5 | 2/5 → 4/5 |
+| Positive recall | 2/3 → 3/3 | 1/3 → 2/3 | 0/3 → 2/3 |
+| False witnesses | 0/3 → 0/3 | 0/3 → 0/3 | 0/3 → 0/3 |
+| Correct ambiguity abstention | 1/1 → 1/1 | 0/1 → 0/1 | 0/1 → 1/1 |
+| Portable tests per positive | 2/3 → 3/3 | 1/3 → 2/3 | 0/3 → 2/3 |
+
+Each arrow shows the original run followed by v2. Arm A also improved from 5/6 to 6/6 in the separate reordered authoring runs. It had the strongest overall results with zero model requests. B and C tied on correct dispositions and differed by case. B received HTTP 200 in all six attempts and missed two decisions. C's two unsuccessful outcomes ended in HTTP 503. A third 503 followed receipt of a grounded plan that the independent verifier certified. The runs provide no evidence of interactive superiority or an estimate of run-to-run variability. [Original scores](../evidence/phase-12/heldout-r1/summary.md) · [Reliability v2 scores](../evidence/phase-12/reliability-v2/summary.md)
+
+| Operational metric | Original | Reliability v2 |
+|---|---:|---:|
+| Scheduled evidence seals | 19/24 | 24/24 |
+| HTTP 200 / HTTP 503 | 10 / 4 | 31 / 3 |
+| Provider receipts | 14, with seven model attempts lacking receipts | 34 receipts for 34 recorded starts |
+| Observed input / output tokens | 26,291 / 719 | 87,235 / 2,217 |
+| Observed thinking tokens | 0 | 0 |
+| Ledger wall time | 26 min 36 s | 15 min 44 s |
+
+In v2, B used 6 requests and C used 28. The 31 metered responses account for 89,452 tokens. The three HTTP 503 responses carry no token usage. The 16-second request interval and cooldown held, and v2 recorded zero HTTP 429s, transport timeouts or interrupted attempts. Median end-to-end times on the original layout were 22.25 s for A, 16.85 s for B and 87.46 s for C, with six measured attempts per arm. Provider availability remains a limitation on the observed comparison. The failed rows remain in the denominators. [Request accounting and timings](../evidence/phase-12/reliability-recovery.md#reliability-v2-results-and-gate)
+
 ## Held-out results
 
-**NO-GO for Phase 13.** All 24 scheduled attempts have terminal ledger rows and zero remain unrun. Ten matched the independent oracle and 14 were unsuccessful. Four evidence seals failed and one attempt was interrupted. The five affected rows remain in their assigned denominators and carry no witness credit. The remaining 19 attempts sealed. [Frozen ledger](../evidence/phase-12/heldout-r1/attempts.jsonl) · [All case outcomes](../evidence/phase-12/heldout-r1/summary.md)
+**Original decision was NO-GO for Phase 13.** All 24 scheduled attempts have terminal ledger rows and zero remain unrun. Ten matched the independent oracle and 14 were unsuccessful. Four evidence seals failed and one attempt was interrupted. The five affected rows remain in their assigned denominators and carry no witness credit. The remaining 19 attempts sealed. [Frozen ledger](../evidence/phase-12/heldout-r1/attempts.jsonl) · [All case outcomes](../evidence/phase-12/heldout-r1/summary.md)
 
 | Original layout | A · deterministic | B · one-shot Gemini | C · interactive Gemini |
 |---|---:|---:|---:|
