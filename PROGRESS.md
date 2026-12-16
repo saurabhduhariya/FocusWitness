@@ -1,5 +1,7 @@
 # FocusWitness progress
 
+**Phase 12 reliability recovery passed offline.** The workspace Btrfs mock reconciled 8/8 attempts and all required seals. The two Gemini development investigations are pending operator authorization. Phase 13 remains NO-GO. [Recovery and qualification](evidence/phase-12/reliability-recovery.md)
+
 **Phase 12 live evaluation reconciled · NO-GO for Phase 13.** All 24 frozen attempts have terminal records, 19 sealed, and zero remain unrun. Ten dispositions matched the oracle. Arm A produced two original-layout portable tests, Arm B produced one, and Arm C produced none. The failed seals and interrupted claim leave required evidence missing. [Evaluation](docs/EVALUATION.md#held-out-results) · [Audit and gate](evidence/phase-12/README.md#step-122-audit-and-gate)
 
 Updated December 15, 2026 (IST). Phases 1–4, 8 and 9 and Steps 5.1, 6.1, 7.1 and 7.2 are **VERIFIED**. Step 5.2 has partial live evidence. The operator authorized treating Step 6.2 as verified for Step 7.1. Its historical Groq quota blocker remains recorded.

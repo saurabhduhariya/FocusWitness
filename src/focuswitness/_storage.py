@@ -41,6 +41,18 @@ def identity(info: os.stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
+def list_directory(directory: int) -> list[str]:
+    """Enumerate the pinned directory through a fresh open file description."""
+    # A dup shares the directory stream. Btrfs can retain its old inventory.
+    fresh = os.open(".", _DIRECTORY, dir_fd=directory)
+    try:
+        if identity(os.fstat(fresh)) != identity(os.fstat(directory)):
+            raise ValueError("Directory identity changed during enumeration")
+        return os.listdir(fresh)
+    finally:
+        os.close(fresh)
+
+
 def read_regular(directory: int, name: str, limit: int, *, private: bool = False) -> bytes:
     """Read a regular file within one directory and check its identity and bounds."""
     entry = os.stat(name, dir_fd=directory, follow_symlinks=False)

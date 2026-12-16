@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 from pydantic import TypeAdapter, ValidationError, field_validator
 
-from focuswitness._storage import open_directory, read_regular, write_private
+from focuswitness._storage import list_directory, open_directory, read_regular, write_private
 from focuswitness.config import assert_no_secrets
 from focuswitness.contracts import (
     ActionPlan,
@@ -1037,14 +1037,14 @@ def _capture(directory: int, *, private: bool, limit: int) -> dict[str, bytes]:
 
     if private and stat.S_IMODE(os.fstat(directory).st_mode) != RUN_DIR_MODE:
         raise ValueError("Run directory is not private")
-    for name in os.listdir(directory):
+    for name in list_directory(directory):
         if name == _MANIFEST:
             continue
         if name in _GROUPS:
             with open_directory(Path(name), relative_to=directory) as child:
                 if private and stat.S_IMODE(os.fstat(child).st_mode) != RUN_DIR_MODE:
                     raise ValueError("Evidence subdirectory is not private")
-                for entry in os.listdir(child):
+                for entry in list_directory(child):
                     capture(child, entry, f"{name}/{entry}")
         else:
             capture(directory, name, name)

@@ -1767,6 +1767,26 @@ class WireToolShape(CanonicalModel):
     required: tuple[str, ...] = ()
 
 
+class SdkDiagnostic(CanonicalModel):
+    """Bounded host telemetry independent of HTTP receipts and usage accounting."""
+
+    category: Literal[
+        "request-started",
+        "dns-failure",
+        "connection-failure",
+        "connection-timeout",
+        "tls-failure",
+        "tls-timeout",
+        "read-timeout",
+        "transport-failure",
+        "http-503",
+        "sdk-timeout",
+        "investigation-deadline",
+        "user-cancelled",
+    ]
+    request_index: PosInt | None = None
+
+
 class WireRequestCapture(CanonicalModel):
     """Redacted per-request wire payload telemetry emitted toward provider."""
 

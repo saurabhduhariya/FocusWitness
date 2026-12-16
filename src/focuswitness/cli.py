@@ -207,6 +207,7 @@ def build_parser(
     evaluate.add_argument("--profile", type=_path)
     evaluate.add_argument("--out", type=_path)
     evaluate.add_argument("--arms", default="A,B,C")
+    evaluate.add_argument("--dev-case", help="Select one case from the frozen development split")
     evaluate.add_argument("--repetitions", type=int, choices=(1, 2, 3), default=3)
     evaluate.add_argument("--seed", type=int, default=17)
     project(evaluate)
@@ -969,7 +970,7 @@ def _evaluate(session: _Session) -> CommandResult:
 
     args = session.args
     if args.summarize is not None:
-        if args.out or args.profile or args.live or args.plan_only or args.mock:
+        if args.out or args.profile or args.live or args.plan_only or args.mock or args.dev_case:
             raise ContractValidationError(
                 "Summary mode accepts an existing ledger only", stage="intake"
             )
@@ -981,7 +982,7 @@ def _evaluate(session: _Session) -> CommandResult:
             summary,
         )
     if args.resume is not None:
-        if args.out or args.plan_only or args.mock:
+        if args.out or args.plan_only or args.mock or args.dev_case:
             raise ContractValidationError(
                 "Resume mode uses the frozen output and protocol", stage="intake"
             )
@@ -1010,6 +1011,7 @@ def _evaluate(session: _Session) -> CommandResult:
             repetitions=args.repetitions,
             seed=args.seed,
             mock=args.mock,
+            dev_case=args.dev_case,
         )
         if args.plan_only:
             return CommandResult(

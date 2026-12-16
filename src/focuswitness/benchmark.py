@@ -7,8 +7,10 @@ import fcntl
 import os
 import platform
 import random
+import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -264,6 +266,7 @@ def prepare(
     repetitions: int = 3,
     seed: int = 17,
     mock: bool = False,
+    dev_case: str | None = None,
 ) -> Protocol:
     verified = verify_corpus_freeze(
         project_root=project, expected_freeze_hash=FREEZE_HASH, load_oracles=False
@@ -278,7 +281,14 @@ def prepare(
             "Synthetic provider smoke uses the development split", stage="benchmark"
         )
     descriptor = verified[f"{split}_manifest"]
-    planned = schedule(tuple(c.case_id for c in descriptor.cases), arms, repetitions, seed)
+    case_ids = tuple(c.case_id for c in descriptor.cases)
+    if dev_case is not None:
+        if split != "dev" or dev_case not in case_ids:
+            raise ContractValidationError(
+                "Select a case in the frozen development split", stage="benchmark"
+            )
+        case_ids = (dev_case,)
+    planned = schedule(case_ids, arms, repetitions, seed)
     model_arms = bool(set(arms) - {"A"})
     selected = _profile(profile)
     if model_arms and selected is None:
@@ -644,7 +654,9 @@ def _reordered_check(root: Path, run, case, intent, plan, candidate, reference, 
     return (
         check.run_id,
         sha256_canonical(verify_manifest(check.run_dir).manifest),
-        check.state.verdict,
+        check.state.last_reason
+        if check.state.investigation_state == "CANCELLED"
+        else check.state.verdict,
     )
 
 
@@ -723,6 +735,10 @@ def trial(
                         wire=lambda wire: run.append_event(
                             event_type="exploration.wire", payload=wire.model_dump(mode="json")
                         ),
+                        diagnostic=lambda detail: run.append_event(
+                            event_type="exploration.sdk-diagnostic",
+                            payload=detail.model_dump(mode="json"),
+                        ),
                         sdk_receipt=lambda meta: run.append_event(
                             event_type="exploration.sdk",
                             payload={"provider_meta": meta.model_dump(mode="json")},
@@ -736,7 +752,10 @@ def trial(
             _record_plan(run, intent, result)
     except FocusWitnessError as exc:
         result = InvestigationResult(reason=exc.failure.code)
-        _transition(run, FailInvestigationEvent(reason=exc.failure.code))
+        if result.reason == "user-cancelled":
+            _transition(run, CancelInvestigationEvent())
+        else:
+            _transition(run, FailInvestigationEvent(reason=exc.failure.code))
     except KeyboardInterrupt:
         result = InvestigationResult(reason="user-cancelled")
         _transition(run, CancelInvestigationEvent())
@@ -821,9 +840,26 @@ def _total(wires, field: str) -> int | None:
 
 def _interrupted(out: Path, protocol: Protocol, item: Attempt, reason: str) -> Trial:
     path = out / "runs" / item.attempt
-    wires = ()
-    if (path / "events.jsonl").exists():
-        wires = _telemetry(path, InvestigationResult())[0]
+    has_log = (path / "events.jsonl").exists()
+    events = load_events(path, allow_partial_tail=True)[0] if has_log else ()
+    wires = tuple(
+        validate_model_json(WireRequestCapture, canonical_json_bytes(event.payload))
+        for event in events
+        if event.event_type == "exploration.wire"
+    )
+    if any(
+        (
+            event.event_type == "state.transition"
+            and event.payload.get("to_investigation_state") == "CANCELLED"
+            and event.payload["event"].get("reason") == "user-cancelled"
+        )
+        or (
+            event.event_type == "exploration.sdk-diagnostic"
+            and event.payload.get("category") == "user-cancelled"
+        )
+        for event in events
+    ):
+        reason = "user-cancelled"
     return Trial(
         result=BenchmarkResult(
             attempt=item.attempt,
@@ -831,7 +867,7 @@ def _interrupted(out: Path, protocol: Protocol, item: Attempt, reason: str) -> T
             arm=item.arm,
             rep=item.rep,
             config_hash=sha256_canonical(protocol),
-            terminal="error",
+            terminal="cancelled" if reason == "user-cancelled" else "error",
             valid_export=False,
             elapsed_ms=0,
             requests=len(wires),
@@ -839,19 +875,38 @@ def _interrupted(out: Path, protocol: Protocol, item: Attempt, reason: str) -> T
             tokens_out=_total(wires, "completion_tokens"),
             bytes=sum(w.input_bytes for w in wires),
             failure=reason,
-            evidence_ref=f"runs/{item.attempt}/events.jsonl" if path.exists() else "attempts.jsonl",
+            evidence_ref=f"runs/{item.attempt}/events.jsonl" if has_log else "attempts.jsonl",
         ),
         wires=wires,
     )
 
 
+@contextmanager
+def _track_sigint() -> Iterator[threading.Event]:
+    """Remember SIGINT even if SDK or cleanup code converts the exception."""
+    interrupted = threading.Event()
+    if (
+        threading.current_thread() is not threading.main_thread()
+        or signal.getsignal(signal.SIGINT) is not signal.default_int_handler
+    ):
+        yield interrupted
+        return
+
+    def interrupt(signum, frame):
+        interrupted.set()
+        signal.default_int_handler(signum, frame)
+
+    signal.signal(signal.SIGINT, interrupt)
+    try:
+        yield interrupted
+    finally:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
 def _cooldown(entry: Entry, protocol: Protocol) -> float:
     wires = entry.trial.wires
-    if not wires:
-        return 0.0
-    last = wires[-1]
     delay = protocol.request_interval_seconds
-    if last.http_status == 429:
+    if wires and (last := wires[-1]).http_status == 429:
         delay = max(delay, last.retry_after_seconds or 0)
         if last.rate_limit == "TPD" or last.retry_after_seconds is None:
             delay = max(delay, 86_400)
@@ -860,6 +915,19 @@ def _cooldown(entry: Entry, protocol: Protocol) -> float:
         (
             datetime.fromisoformat(entry.at) + timedelta(seconds=delay) - datetime.now(UTC)
         ).total_seconds(),
+    )
+
+
+def _provider_activity(out: Path, entry: Entry) -> bool:
+    if entry.trial.wires:
+        return True
+    if entry.trial.result.arm == "A":
+        return False
+    path = out / "runs" / entry.attempt
+    return (path / "events.jsonl").exists() and any(
+        event.event_type == "exploration.sdk-diagnostic"
+        and event.payload.get("category") == "request-started"
+        for event in load_events(path, allow_partial_tail=True)[0]
     )
 
 
@@ -893,10 +961,14 @@ def execute(
         project_root=project, expected_freeze_hash=FREEZE_HASH, load_oracles=False
     )
     cases = verified[f"{protocol.split}_cases"]
-    if verified[f"{protocol.split}_manifest"].manifest_hash != protocol.manifest_hash or {
-        item.case_id for item in protocol.schedule
-    } != set(cases):
+    planned = {item.case_id for item in protocol.schedule}
+    if (
+        verified[f"{protocol.split}_manifest"].manifest_hash != protocol.manifest_hash
+        or not planned <= cases.keys()
+        or (protocol.split == "heldout" and planned != cases.keys())
+    ):
         raise _error("Frozen split changed before execution")
+    cases = {case_id: info for case_id, info in cases.items() if case_id in planned}
     expected = _read_blind_expectations(project, protocol, cases)
     pause = False
     with _ledger(out, protocol) as (latest, record):
@@ -915,7 +987,11 @@ def execute(
             ):
                 raise _error("Benchmark source or profile changed between attempts")
             if protocol.mode == "live" and item.arm != "A":
-                used = [entry for entry in latest.values() if entry.trial and entry.trial.wires]
+                used = [
+                    entry
+                    for entry in latest.values()
+                    if entry.trial and _provider_activity(out, entry)
+                ]
                 if used:
                     recent = max(used, key=lambda entry: entry.at)
                     delay = _cooldown(recent, protocol)
@@ -940,32 +1016,35 @@ def execute(
                 expected_manifest=info["reference_manifest"],
             )
             record(item)
-            try:
-                measured = trial(
-                    out / "runs",
-                    protocol,
-                    item,
-                    case,
-                    expected[item.case_id],
-                    candidate,
-                    reference,
-                    profile,
-                    transport,
-                )
-            except (FocusWitnessError, OSError, KeyboardInterrupt) as exc:
-                reason = (
-                    exc.failure.code
-                    if isinstance(exc, FocusWitnessError)
-                    else (
-                        "user-cancelled"
+            with _track_sigint() as interrupted:
+                try:
+                    measured = trial(
+                        out / "runs",
+                        protocol,
+                        item,
+                        case,
+                        expected[item.case_id],
+                        candidate,
+                        reference,
+                        profile,
+                        transport,
+                    )
+                except (FocusWitnessError, OSError, KeyboardInterrupt) as exc:
+                    reason = (
+                        exc.failure.code
+                        if isinstance(exc, FocusWitnessError)
+                        else "user-cancelled"
                         if isinstance(exc, KeyboardInterrupt)
                         else "application-error"
                     )
-                )
-                measured = _interrupted(out, protocol, item, reason)
+                    measured = _interrupted(out, protocol, item, reason)
+            if interrupted.is_set() and measured.result.failure != "user-cancelled":
+                measured = _interrupted(out, protocol, item, "user-cancelled")
             record(item, measured)
-            if measured.result.failure == "user-cancelled" or any(
-                w.http_status == 429 for w in measured.wires
+            if (
+                measured.result.failure == "user-cancelled"
+                or measured.reordered_verdict == "user-cancelled"
+                or any(w.http_status == 429 for w in measured.wires)
             ):
                 pause = True
                 break

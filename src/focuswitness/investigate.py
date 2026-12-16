@@ -498,6 +498,7 @@ def _run_attempt(
         nonlocal result, revision_used
         if time.monotonic() >= deadline:
             result = InvestigationResult(reason="timeout")
+            send("sdk-diagnostic", {"category": "investigation-deadline"})
             return None
         stage = "terminal-json"
         envelope = "invalid-json" if text else "missing-terminal"
@@ -549,6 +550,7 @@ def _run_attempt(
 
     remaining = deadline - time.monotonic()
     if remaining <= 0:
+        send("sdk-diagnostic", {"category": "investigation-deadline"})
         return InvestigationResult(reason="timeout")
     gate = ScopedApprovalGate(
         tool_session=session,
@@ -622,6 +624,7 @@ def _run_attempt(
         finish_without_tools=ready_to_finish,
         require_initial_observation=True,
         wire_observer=lambda request: send("wire", request.model_dump(mode="json")),
+        diagnostic_observer=lambda detail: send("sdk-diagnostic", detail.model_dump(mode="json")),
         tool_session=session,
         caps=session.caps,
         timeout_seconds=remaining,
@@ -660,7 +663,10 @@ def _run_attempt(
     )
     if sdk_result.cancelled:
         return InvestigationResult(reason="user-cancelled")
-    if sdk_result.timed_out or time.monotonic() >= deadline:
+    if sdk_result.timed_out:
+        return InvestigationResult(reason="timeout")
+    if time.monotonic() >= deadline:
+        send("sdk-diagnostic", {"category": "investigation-deadline"})
         return InvestigationResult(reason="timeout")
     if result.plan or result.question:
         for obs_id in result.evidence_ids:
@@ -816,6 +822,7 @@ def _supervise(
                     elif kind in (
                         "sdk",
                         "sdk-start",
+                        "sdk-diagnostic",
                         "observation",
                         "wire",
                         "prefix",
@@ -855,7 +862,13 @@ def _supervise(
                     worker.kill()
                     worker.join()
                 worker.close()
-    return InvestigationResult(reason=timeout) if timeout else result
+    if timeout:
+        run.append_event(
+            event_type="exploration.sdk-diagnostic",
+            payload={"category": "investigation-deadline" if timeout == "timeout" else timeout},
+        )
+        return InvestigationResult(reason=timeout)
+    return result
 
 
 def investigate(

@@ -13,7 +13,9 @@ import sys
 import pytest
 
 from focuswitness import evidence
+from focuswitness._storage import list_directory, open_directory
 from focuswitness.contracts import (
+    BrowserObservation,
     BuildRef,
     CaseSpec,
     ProviderMeta,
@@ -28,6 +30,64 @@ def _cancelled(root, **kwargs):
     run = evidence.create_run(root, case_id="synthetic", mode="mock", **kwargs)
     run.apply_transition(0, CancelInvestigationEvent())
     return run
+
+
+def test_seal_refreshes_a_stale_directory_inventory(tmp_path, monkeypatch):
+    run = _cancelled(tmp_path)
+    observation = BrowserObservation(
+        obs_id="obs_1",
+        snapshot_id="snapshot_1",
+        stage="initial",
+        controls=(),
+        active="body",
+        inside_dialog=False,
+        complete=True,
+    )
+    run.append_event(
+        event_type="exploration.observation", payload=observation.model_dump(mode="json")
+    )
+    initial = os.listdir(run.run_dir)
+    assert "observations.jsonl" not in initial
+    real_open, real_listdir = os.open, os.listdir
+    inventories = {}
+    run_inode = run.run_dir.stat().st_ino
+
+    def open_file(path, flags, mode=0o777, *, dir_fd=None):
+        fd = real_open(path, flags, mode, dir_fd=dir_fd)
+        inventories.pop(fd, None)
+        return fd
+
+    def list_snapshot(fd):
+        if isinstance(fd, int) and os.fstat(fd).st_ino == run_inode:
+            if fd not in inventories:
+                inventories[fd] = real_listdir(fd)
+            return inventories[fd]
+        return real_listdir(fd)
+
+    with monkeypatch.context() as injected:
+        injected.setattr(os, "open", open_file)
+        injected.setattr(os, "listdir", list_snapshot)
+        evidence.finalize(run)
+    bundle = evidence.verify_manifest(run.run_dir)
+    assert bundle.files["observations.jsonl"] == canonical_json_bytes(observation) + b"\n"
+    assert bundle.result.state.investigation_state == "CANCELLED"
+
+
+def test_fresh_inventory_stays_bound_to_directory_after_path_replacement(tmp_path):
+    original = tmp_path / "original"
+    original.mkdir(mode=0o700)
+    replacement = tmp_path / "replacement"
+    replacement.mkdir(mode=0o700)
+    (replacement / "replacement.json").touch(mode=0o600)
+    with open_directory(original) as fd:
+        assert list_directory(fd) == []
+        moved = original.rename(tmp_path / "moved")
+        original.symlink_to(replacement, target_is_directory=True)
+        (moved / "pinned.json").touch(mode=0o600)
+        assert list_directory(fd) == ["pinned.json"]
+        with pytest.raises(OSError):
+            with open_directory(original):
+                pytest.fail("The replacement symlink must be rejected")
 
 
 def test_sealed_witness_validates_all_bytes_and_freezes_the_writer(sealed_fixture):

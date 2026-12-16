@@ -19,6 +19,7 @@ from focuswitness.contracts import (
     DismissKey,
     KeyboardAction,
     Proposal,
+    SdkDiagnostic,
     ShortText,
     Token,
     ToolResponse,
@@ -241,6 +242,7 @@ def author(
     profile: Path | None = None,
     transport: ProviderTransport | None = None,
     wire: Callable[[WireRequestCapture], None] | None = None,
+    diagnostic: Callable[[SdkDiagnostic], None] | None = None,
     sdk_receipt: Callable | None = None,
 ) -> InvestigationResult:
     initial = _describe(session)
@@ -268,23 +270,34 @@ def author(
         from focuswitness.sdk import run_sdk_turn
 
         assert profile is not None
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            if diagnostic is not None:
+                diagnostic(SdkDiagnostic(category="investigation-deadline"))
+            return InvestigationResult(reason="timeout")
         turn = run_sdk_turn(
             profile_path=profile,
             instructions=ONE_SHOT_INSTRUCTIONS,
             user_message=canonical_json_str({"case": view, "initial_observation": initial}),
             output_type=DeclarativeProposal,
             tool_exposure_allowed=(),
-            timeout_seconds=deadline - monotonic(),
+            timeout_seconds=remaining,
             live=transport is None,
             transport=transport,
             wire_observer=wire,
+            diagnostic_observer=diagnostic,
+            cancel_event=session.cancel_event,
             max_provider_requests=1,
             max_completion_tokens=COMPLETION_TOKENS,
         )
         if sdk_receipt is not None:
             sdk_receipt(turn.provider_meta)
-        if turn.timed_out or turn.cancelled:
-            return InvestigationResult(reason="timeout" if turn.timed_out else "user-cancelled")
+        if turn.cancelled or turn.timed_out:
+            return InvestigationResult(reason="user-cancelled" if turn.cancelled else "timeout")
+        if monotonic() >= deadline:
+            if diagnostic is not None:
+                diagnostic(SdkDiagnostic(category="investigation-deadline"))
+            return InvestigationResult(reason="timeout")
         reply = validate_model_json(
             DeclarativeProposal, _draft_json(turn.clean_text), max_bytes=8192
         )

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -52,6 +54,7 @@ from focuswitness.contracts import (
     KeyboardAction,
     NonNegInt,
     ProviderMeta,
+    SdkDiagnostic,
     Sha256Hex,
     ShortText,
     StrictBool,
@@ -846,6 +849,26 @@ def _sanitized_temp_profile(profile_path: Path, summary: SdkProfileSummary) -> s
     return json.dumps(raw, separators=(",", ":"), sort_keys=True)
 
 
+def _transport_diagnostic(exc: httpx.RequestError, tls_started: bool) -> str:
+    if isinstance(exc, httpx.ReadTimeout):
+        return "read-timeout"
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+        # httpx and httpcore wrap the underlying socket or TLS exception.
+        cause: BaseException | None = exc
+        for _ in range(8):
+            if isinstance(cause, socket.gaierror):
+                return "dns-failure"
+            if isinstance(cause, ssl.SSLError):
+                return "tls-failure"
+            if cause is None:
+                break
+            cause = cause.__cause__
+        if isinstance(exc, httpx.ConnectTimeout):
+            return "tls-timeout" if tls_started else "connection-timeout"
+        return "tls-failure" if tls_started else "connection-failure"
+    return "transport-failure"
+
+
 def run_sdk_turn(
     *,
     profile_path: Path,
@@ -857,6 +880,7 @@ def run_sdk_turn(
     finish_without_tools: Callable[[], bool] | None = None,
     require_initial_observation: bool = False,
     wire_observer: Callable[[WireRequestCapture], None] | None = None,
+    diagnostic_observer: Callable[[SdkDiagnostic], None] | None = None,
     tool_session: BrowserToolSession | None = None,
     extra_tools: Sequence[Callable[..., Any]] = (),
     caps: RuntimeCaps = DEFAULT_CAPS,
@@ -1000,6 +1024,10 @@ def run_sdk_turn(
         if wire_observer is not None:
             wire_observer(capture)
 
+    def diagnostic(category: str, request_index: int | None = None) -> None:
+        if diagnostic_observer is not None:
+            diagnostic_observer(SdkDiagnostic(category=category, request_index=request_index))
+
     wire_requests = 0
     request_started = 0.0
     model_index = 0
@@ -1118,7 +1146,10 @@ def run_sdk_turn(
         def _guarded_httpx_send(client: Any, request: Any, **kwargs: Any) -> Any:
             if not live or request.method != "POST" or str(request.url) != http_endpoint:
                 return _deny_other_http()
-            response = real_httpx_send(client, request, **{**kwargs, "follow_redirects": False})
+            options = {**kwargs, "follow_redirects": False}
+            if gemini is not None:
+                options["stream"] = True
+            response = real_httpx_send(client, request, **options)
             http_meta["status"] = response.status_code
             if response.status_code in (400, 429):
                 try:
@@ -1189,10 +1220,12 @@ def run_sdk_turn(
                 wire_requests, \
                 request_started
             if cancel_event is not None and cancel_event.is_set():
+                diagnostic("user-cancelled")
                 raise SdkBoundaryError(
                     "Cancelled before provider request", stage="explore", code="user-cancelled"
                 )
             if (time.monotonic() - t0) >= eff_timeout:
+                diagnostic("investigation-deadline")
                 raise SdkBoundaryError(
                     "Investigation wall timeout reached", stage="explore", code="timeout"
                 )
@@ -1344,12 +1377,14 @@ def run_sdk_turn(
                 delay = request_started + request_interval_seconds - time.monotonic()
                 if delay > 0:
                     if time.monotonic() - t0 + delay >= eff_timeout:
+                        diagnostic("investigation-deadline")
                         raise SdkBoundaryError(
                             "Provider pacing reached the wall cap", code="timeout"
                         )
                     if cancel_event is None:
                         time.sleep(delay)
                     elif cancel_event.wait(delay):
+                        diagnostic("user-cancelled")
                         raise SdkBoundaryError(
                             "Cancelled during provider pacing", code="user-cancelled"
                         )
@@ -1403,20 +1438,45 @@ def run_sdk_turn(
                     }
                 )
                 native_usage = {}
+                tls_started = False
+
+                def trace(event: str, _details: dict) -> None:
+                    nonlocal tls_started
+                    if event == "connection.start_tls.started":
+                        tls_started = True
+
                 try:
                     if live:
-                        request_started = time.monotonic()
                         with httpx.Client(trust_env=False) as client:
+                            remaining = eff_timeout - (time.monotonic() - t0)
+                            if remaining <= 0:
+                                diagnostic("investigation-deadline")
+                                raise SdkBoundaryError(
+                                    "Investigation wall timeout reached", code="timeout"
+                                )
+                            if cancel_event is not None and cancel_event.is_set():
+                                diagnostic("user-cancelled")
+                                raise SdkBoundaryError(
+                                    "Cancelled before provider request", code="user-cancelled"
+                                )
+                            diagnostic("request-started", wire_requests)
+                            request_started = time.monotonic()
                             response = client.post(
                                 http_endpoint,
                                 headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
                                 json=native,
                                 timeout=min(
                                     float(kwargs["timeout_seconds"]),
-                                    max(0.01, eff_timeout - (time.monotonic() - t0)),
+                                    summary.timeout_seconds or 30,
+                                    remaining,
                                 ),
+                                extensions={"trace": trace},
                             )
+                            if response.status_code == 200:
+                                response.read()
                         if response.status_code != 200:
+                            if response.status_code == 503:
+                                diagnostic("http-503", wire_requests)
                             raise SdkBoundaryError(
                                 f"Gemini refused the request (HTTP {response.status_code})",
                                 code="invalid-output"
@@ -1436,6 +1496,8 @@ def run_sdk_turn(
                     if result["model"] != active_model:
                         raise PolicyViolationError("Gemini returned an unauthorized model")
                 except Exception as exc:
+                    if isinstance(exc, httpx.RequestError):
+                        diagnostic(_transport_diagnostic(exc, tls_started), wire_requests)
                     gemini_failure = (
                         exc
                         if isinstance(exc, SdkBoundaryError)
@@ -1902,6 +1964,7 @@ def run_sdk_turn(
                         native_terminal_reply = None
                         remaining = eff_timeout - (time.monotonic() - t0)
                         if remaining <= 0:
+                            diagnostic("investigation-deadline")
                             raise SdkBoundaryError(
                                 "Investigation wall timeout reached", code="timeout"
                             )
@@ -1945,6 +2008,7 @@ def run_sdk_turn(
                     "SDK reply failed typed validation", code="invalid-output"
                 ) from None
             except TurnTimeoutError:
+                diagnostic("sdk-timeout")
                 raise SdkBoundaryError("OpenMinion turn timed out", code="timeout") from None
             except ProviderError:
                 if gemini_failure is not None:
@@ -2015,6 +2079,11 @@ def run_sdk_turn(
     )
     events = tool_session.events if tool_session is not None else ()
     run_state = str(raw_res.run_state or "") or None
+    cancelled = run_state == "cancelled" or (cancel_event is not None and cancel_event.is_set())
+    if cancelled:
+        diagnostic("user-cancelled")
+    elif run_state == "timeout":
+        diagnostic("sdk-timeout")
     return SdkTurnResult(
         text=raw_text,
         clean_text=clean_text,
@@ -2025,9 +2094,7 @@ def run_sdk_turn(
         elapsed_ms=elapsed_ms,
         raw_metadata=dict(raw_res.metadata or {}),
         timed_out=(run_state == "timeout"),
-        cancelled=bool(
-            run_state == "cancelled" or (cancel_event is not None and cancel_event.is_set())
-        ),
+        cancelled=cancelled,
         runtime_inventory=runtime_inventory,
         policy_outcomes=tuple(all_outcomes),
         dispatch_records=tuple(dispatch_records),

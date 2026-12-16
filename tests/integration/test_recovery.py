@@ -105,6 +105,12 @@ def test_provider_faults_seal_an_inconclusive_mock_run(
     assert bundle.manifest.mode == "mock"
     assert bundle.result.state.verdict == "INCONCLUSIVE"
     assert bundle.result.state.last_reason == reason
+    if fault == "timeout":
+        assert any(
+            event.event_type == "exploration.sdk-diagnostic"
+            and event.payload["category"] == "investigation-deadline"
+            for event in bundle.events
+        )
     assert "plan.json" not in bundle.files and "generated/test_focus.py" not in bundle.files
     assert {child.pid for child in multiprocessing.active_children()} <= known_children
     assert not list(scratch.iterdir())

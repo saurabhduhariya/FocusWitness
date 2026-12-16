@@ -1,12 +1,15 @@
 """Gemini native wire fixtures exercised through the installed SDK and local Chromium."""
 
 import json
+import socket
+import ssl
 import time
 from functools import partial
 from pathlib import Path
 
 import httpx
 import pytest
+from openminion import Agent, TurnTimeoutError
 from openminion.modules.llm.schemas import ToolCall
 
 from focuswitness.config import GEMINI_BASE_URL, GEMINI_MODEL, validate_sdk_profile_file
@@ -409,6 +412,7 @@ def test_gemini_error_stops_without_retry_or_fallback(monkeypatch, status):
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-local-test-key")
     requests = []
     captures = []
+    diagnostics = []
 
     def send(_self, request, **kwargs):
         assert request.headers["x-goog-api-key"] == "synthetic-gemini-local-test-key"
@@ -430,7 +434,103 @@ def test_gemini_error_stops_without_retry_or_fallback(monkeypatch, status):
             user_message="Test.",
             live=True,
             wire_observer=captures.append,
+            diagnostic_observer=diagnostics.append,
             max_provider_requests=3,
         )
     assert len(requests) == 1 and len(captures) == 1
     assert captures[0].http_status == status
+    assert [event.category for event in diagnostics] == [
+        "request-started",
+        *(["http-503"] if status == 503 else []),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("error", "cause", "tls_started", "expected"),
+    [
+        (httpx.ConnectError, socket.gaierror, False, "dns-failure"),
+        (httpx.ConnectError, ConnectionRefusedError, False, "connection-failure"),
+        (httpx.ConnectError, ssl.SSLError, True, "tls-failure"),
+        (httpx.ConnectTimeout, None, False, "connection-timeout"),
+        (httpx.ConnectTimeout, None, True, "tls-timeout"),
+        (httpx.ReadTimeout, None, True, "read-timeout"),
+    ],
+)
+def test_gemini_transport_diagnostics_are_bounded_without_retry(
+    monkeypatch, error, cause, tls_started, expected
+):
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-local-test-key")
+    diagnostics, wires = [], []
+
+    def send(_self, request, **_kwargs):
+        assert [(item.category, item.request_index) for item in diagnostics] == [
+            ("request-started", 1)
+        ]
+        if tls_started:
+            request.extensions["trace"]("connection.start_tls.started", {"private": "discard"})
+        exc = error("private diagnostic", request=request)
+        if cause is not None:
+            raise exc from cause("private diagnostic")
+        raise exc
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    with pytest.raises(FocusWitnessError) as failure:
+        run_sdk_turn(
+            profile_path=PROFILE,
+            instructions="Return text.",
+            user_message="Local test.",
+            live=True,
+            max_provider_requests=3,
+            wire_observer=wires.append,
+            diagnostic_observer=diagnostics.append,
+        )
+    assert [(item.category, item.request_index) for item in diagnostics] == [
+        ("request-started", 1),
+        (expected, 1),
+    ]
+    assert len(wires) == 1 and wires[0].http_status is None
+    assert "private diagnostic" not in str(failure.value)
+
+
+def test_sdk_timeout_is_distinct_from_transport_timeout(monkeypatch):
+    def expire(*_args, **_kwargs):
+        raise TurnTimeoutError("private diagnostic")
+
+    monkeypatch.setattr(Agent, "run", expire)
+    diagnostics = []
+    with pytest.raises(FocusWitnessError, match="OpenMinion turn timed out"):
+        run_sdk_turn(
+            profile_path=PROFILE,
+            instructions="Return text.",
+            user_message="Local test.",
+            transport=lambda *_: pytest.fail("No mock request is expected."),
+            diagnostic_observer=diagnostics.append,
+        )
+    assert [(item.category, item.request_index) for item in diagnostics] == [("sdk-timeout", None)]
+
+
+def test_gemini_body_timeout_preserves_available_http_status(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-gemini-local-test-key")
+    diagnostics, wires = [], []
+
+    class UnreadableBody(httpx.SyncByteStream):
+        def __iter__(self):
+            raise httpx.ReadTimeout("private diagnostic")
+
+    def send(_self, request, **kwargs):
+        assert kwargs["stream"]
+        return httpx.Response(200, request=request, stream=UnreadableBody())
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    with pytest.raises(FocusWitnessError):
+        run_sdk_turn(
+            profile_path=PROFILE,
+            instructions="Return text.",
+            user_message="Local test.",
+            live=True,
+            diagnostic_observer=diagnostics.append,
+            wire_observer=wires.append,
+        )
+    assert [event.category for event in diagnostics] == ["request-started", "read-timeout"]
+    assert len(wires) == 1 and wires[0].http_status == 200
+    assert wires[0].prompt_tokens is None

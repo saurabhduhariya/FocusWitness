@@ -287,7 +287,12 @@ def _audit(out: Path, protocol, item: Attempt, trial: Trial, info: dict) -> None
         if (
             changed.manifest.parent != run_id
             or sha256_canonical(changed.manifest) != trial.reordered_hash
-            or changed.result.state.verdict != trial.reordered_verdict
+            or (
+                changed.result.state.last_reason
+                if changed.result.state.investigation_state == "CANCELLED"
+                else changed.result.state.verdict
+            )
+            != trial.reordered_verdict
             or (
                 trial.reordered_verdict == "WITNESSED"
                 and changed.files.get("generated/test_focus.py") != source

@@ -1,11 +1,12 @@
 """Benchmark fairness and ledger controls, using only synthetic provider responses."""
 
 import json
+import signal
 from pathlib import Path
 
 import pytest
 
-from focuswitness import benchmark
+from focuswitness import benchmark, evidence
 from focuswitness.benchmark_metrics import aggregate, summarize
 from focuswitness.benchmark_mock import respond
 from focuswitness.config import GEMINI_MODEL
@@ -13,6 +14,7 @@ from focuswitness.contracts import Anchor, SemanticTarget
 from focuswitness.corpus import verify_corpus_freeze
 from focuswitness.errors import FocusWitnessError
 from focuswitness.fixtures import snapshot
+from focuswitness.state import CancelInvestigationEvent
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE = ROOT / "examples/gemini.json"
@@ -97,6 +99,110 @@ def test_heldout_verifies_hashes_without_loading_oracle_values():
     )
     assert len(inventory["heldout_cases"]) == 6
     assert all(item["oracle"] is None for item in inventory["heldout_cases"].values())
+
+
+@pytest.mark.parametrize("interruption", ["seal-failure", "absorbed-sigint"])
+def test_cancellation_pauses_and_resume_only_claims_unstarted_ids(
+    tmp_path, monkeypatch, interruption
+):
+    out = tmp_path / "cancel"
+    protocol = benchmark.prepare(ROOT, DEV, PROFILE, out, repetitions=1, mock=True)
+    first = protocol.schedule[0]
+    seen = []
+
+    def cancel(root, current, item, *_):
+        seen.append(item.attempt)
+        run = evidence.create_run(root, case_id=item.case_id, mode="mock", run_id=item.attempt)
+        if interruption == "absorbed-sigint":
+            try:
+                signal.raise_signal(signal.SIGINT)
+            except KeyboardInterrupt:
+                return benchmark._interrupted(out, current, item, "integrity-error")
+        run.apply_transition(0, CancelInvestigationEvent())
+        original = evidence.write_private
+
+        def fail_result(fd, name, data):
+            if name == "result.json":
+                raise OSError("injected seal failure")
+            original(fd, name, data)
+
+        with monkeypatch.context() as injected:
+            injected.setattr(evidence, "write_private", fail_result)
+            evidence.finalize(run)
+
+    monkeypatch.setattr(benchmark, "trial", cancel)
+    paused = benchmark.execute(ROOT, out, PROFILE)
+    assert paused["paused"] and paused["finished"] == 1 and paused["unrun"] == 7
+    assert seen == [first.attempt]
+    measured = benchmark.entries_at(out, protocol)[first.attempt].trial
+    assert measured.result.terminal == "cancelled" and measured.result.failure == "user-cancelled"
+    assert not measured.result.valid_export and measured.evidence_hash is None
+    partial = out / measured.result.evidence_ref
+    partial_bytes = partial.read_bytes()
+    assert not (partial.parent / "manifest.json").exists()
+    if interruption == "seal-failure":
+        assert b"evidence.sealing" in partial_bytes
+    original_ledger = (out / "attempts.jsonl").read_bytes()
+
+    def remaining(_root, current, item, *_):
+        seen.append(item.attempt)
+        return benchmark._interrupted(out, current, item, "application-error")
+
+    monkeypatch.setattr(benchmark, "trial", remaining)
+    resumed = benchmark.execute(ROOT, out, PROFILE)
+    assert resumed["finished"] == 8 and resumed["unrun"] == 0
+    assert seen == [item.attempt for item in protocol.schedule]
+    assert (out / "attempts.jsonl").read_bytes().startswith(original_ledger)
+    assert partial.read_bytes() == partial_bytes
+
+
+def test_one_development_case_freezes_exactly_two_model_attempts(tmp_path, monkeypatch):
+    out = tmp_path / "qualification"
+    protocol = benchmark.prepare(
+        ROOT, DEV, PROFILE, out, dev_case="dev-01", arms=("B", "C"), repetitions=1, mock=True
+    )
+    assert [(item.case_id, item.arm) for item in protocol.schedule] == [
+        ("dev-01", "B"),
+        ("dev-01", "C"),
+    ]
+    assert protocol.request_ceiling == 9
+    monkeypatch.setattr(
+        benchmark,
+        "trial",
+        lambda _root, protocol, item, *_: benchmark._interrupted(
+            out, protocol, item, "application-error"
+        ),
+    )
+    assert benchmark.execute(ROOT, out, PROFILE)["finished"] == 2
+    with pytest.raises(FocusWitnessError, match="frozen development split"):
+        benchmark.prepare(
+            ROOT,
+            ROOT / "cases/heldout/manifest.json",
+            PROFILE,
+            tmp_path / "rejected",
+            dev_case="dev-01",
+            arms=("B", "C"),
+            repetitions=1,
+        )
+
+
+def test_unanswered_request_start_preserves_cooldown(tmp_path):
+    out = tmp_path / "cooldown"
+    protocol = benchmark.prepare(ROOT, DEV, PROFILE, out, repetitions=1, mock=True)
+    item = next(item for item in protocol.schedule if item.arm == "B")
+    run = evidence.create_run(out / "runs", case_id=item.case_id, mode="mock", run_id=item.attempt)
+    run.append_event(
+        event_type="exploration.sdk-diagnostic",
+        payload={"category": "request-started", "request_index": 1},
+    )
+    result = benchmark._interrupted(out, protocol, item, "interrupted")
+    with benchmark._ledger(out, protocol) as (_, record):
+        record(item)
+        record(item, result)
+    entry = benchmark.entries_at(out, protocol)[item.attempt]
+    assert not entry.trial.wires
+    assert benchmark._provider_activity(out, entry)
+    assert 0 < benchmark._cooldown(entry, protocol) <= protocol.request_interval_seconds
 
 
 @pytest.mark.browser
