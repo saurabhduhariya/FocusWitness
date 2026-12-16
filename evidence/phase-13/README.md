@@ -77,4 +77,34 @@ The control's wire receipt records `provider_error: other` despite HTTP 200. The
 
 The targeted offline pacing and stop check used `env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python -m pytest -q tests/integration/test_sdk_probes.py -k live_probe_budget_pacing_and_pause_without_any_http`. It exited 0 with 2 passed and 2 deselected in 1.84 s. The receipt audit checked the pinned profile hash, two starts and HTTP receipts, schema toggle, empty tool inventories, usage and deadline bounds, and absence of the credential. The published receipt matches the private runtime receipt byte for byte. Its SHA-256 is `0657d2dad05ae348f3b83ebff57e86d36c056302ec8fa94fcbdbbdda91007e62`.
 
-**NO-GO for the Phase 13 exit gate.** The real contrast used both authorized requests and verified the wire schema toggle. The exact experimental ID and separate whole-JSON validity are required observations and remain unverified. Step 13.2 remains deferred. Any follow-up to resolve these observations needs independent validity and ID fields in the probe and separate live authorization. [Exit criteria](../../docs/planning/planning/PHASES_12_17.md#exit-gate-1)
+**Original exit decision · NO-GO.** The real contrast used both authorized requests and verified the wire schema toggle. The original receipt left the exact experimental ID and separate whole-JSON validity unverified. The retained runtime receipt and committed copy contain the same match flags, timing and wire metadata. The temporary SDK state and response bodies were unavailable for recovery. [Exit criteria](../../docs/planning/planning/PHASES_12_17.md#exit-gate-1)
+
+## Instrumented follow-up
+
+The probe measures JSON syntax on the entire concatenated non-thought Gemini answer text before native decoding. It validates the parsed value independently against `Answer` and compares a string `control_id` with `c_37`. The SDK's actual coercion supplies the typed validity result and an ID when it recovers valid typed output from a wrapped reply. An unobserved field is null with a reason. Published IDs are limited to the synthetic format `c_` followed by one to eight ASCII digits. The probe delegates decoding and coercion to the installed implementation and writes only derived measurements, wire metadata and bounded failure reasons. [Instrumentation](../../probes/sdk_matrix.py)
+
+Eight targeted offline checks passed with two deselected in 13.21 s, exit 0. They covered correct and incorrect IDs, malformed JSON, a schema-invalid value, a native rejection before typed coercion, valid SDK output after trailer removal, request pacing and the HTTP 429 stop. The initial sandboxed test command stalled during runtime startup and was interrupted, exit 130. The successful host run unset all three provider credentials, substituted provider replies and blocked outbound HTTP.
+
+```bash
+env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+  .venv/bin/python -m pytest -q --tb=short --show-capture=no tests/integration/test_sdk_probes.py \
+  -k 'schema_condition_measurements or schema_wire_keeps or live_probe_budget_pacing_and_pause_without_any_http'
+```
+
+Source comparison against `db025aa` verified that the prompt, output type, turn options, pacing and stop checks matched the original. The follow-up used the same billing-disabled project and private credential loading, with a separate output directory.
+
+```bash
+env -u GROQ_API_KEY -u OPENAI_API_KEY .venv/bin/python -m probes.sdk_matrix \
+  --profile examples/gemini.json --live-schema-contrast --out .runtime/phase13-live-schema-follow-up 2>/dev/null
+```
+
+The follow-up exited 0 on December 16, 2026 in about 29 seconds. Both conditions recorded one request start, HTTP 200, zero tools and a null request ID hash. The runner waited 16 seconds after the control. There were no retries, fallback or connectivity probes. Latency is elapsed time for the whole SDK condition. [Follow-up receipt](live-schema-contrast-follow-up.json)
+
+| Condition | HTTP | Wire schema and size | SDK typed validity | JSON syntax | Whole JSON schema | Selected synthetic ID | Expected-ID match | Failure stage and reason | Prompt / completion / thinking / total tokens | Latency |
+|---|---:|---|---|---|---|---|---|---|---|---:|
+| Control | 200 | Absent, 9,056 bytes | Null, coercion not reached | Invalid | Null, invalid syntax | Null, no parseable string ID | Null, no parseable string ID | Gemini response, `MAX_TOKENS` | 2,205 / 124 / 0 / 2,329 | 6.858 s |
+| Experimental | 200 | `Answer`, 9,234 bytes | Valid | Valid | Valid | Null, returned string outside synthetic ID format | False | Expected ID, unexpected control ID | 2,211 / 19 / 0 / 2,230 | 5.631 s |
+
+The control hit Gemini's finish limit before SDK coercion. The experimental response passed both structural checks and selected a string different from `c_37`. The size and validity observations describe one turn per condition. The original and follow-up receipts were independently matched byte for byte with their runtime copies. The audit checked the two starts, schemas, empty tool inventories, deadlines, usage, null reasons, absence of the credential and the probe and profile hashes. The original SHA-256 remains `0657d2dad05ae348f3b83ebff57e86d36c056302ec8fa94fcbdbbdda91007e62`. The follow-up SHA-256 is `2ce0780e2a387726a69396942af5c1ba9a5ccff9b95bff19d99b675152a90d47`.
+
+**GO for the Phase 13 exit gate.** The follow-up separately measured syntax, schema validity, SDK coercion and ID matching. It explains each unavailable observation, including the absence of an ID in the published synthetic format in either condition. The gate assesses the completeness of the contrast and preserves both conditions' failure outcomes. Step 13.2 remains deferred. Work stopped at the Phase 13 gate. [Exit criteria](../../docs/planning/planning/PHASES_12_17.md#exit-gate-1)

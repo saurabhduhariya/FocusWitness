@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import tempfile
 import time
 from contextlib import contextmanager
@@ -25,6 +26,7 @@ from openminion.modules.tool.errors import ToolRuntimeError
 from openminion.modules.tool.framework import derive_tool_specs
 from pydantic import BaseModel, ConfigDict
 from pydantic import ValidationError as SchemaError
+from pydantic_core import from_json
 
 from probes.grounding import FINALIZATION_TRAILER
 from probes.sdk_signature import MODEL, adapter_config, completion, signature_probe
@@ -36,6 +38,7 @@ WHEEL_SHA256 = "5979610bb7039f402bfa4342901661c106db22bb54736da506723ff53e168d5d
 MARKER = "synthetic_cedar_7482"
 NAME = "inspect_fixture"
 PROMPT = 'Read the synthetic observation {"row":"Cedar","id":"c_37"}. Return one JSON object with the matching control_id. Use no tools. This is a local_only lookup.'
+EXPECTED_CONTROL_ID = "c_37"
 FRESHNESS = {
     "intent": "select from a synthetic lookup",
     "domain": "general",
@@ -406,40 +409,146 @@ def typed_probe(root):
     }
 
 
+def _measure_control_id(output, control_id):
+    if not isinstance(control_id, str):
+        return
+    output["expected_id_match"] = control_id == EXPECTED_CONTROL_ID
+    output["unavailable"].pop("expected_id_match", None)
+    if re.fullmatch(r"c_[0-9]{1,8}", control_id):
+        output["selected_control_id"] = control_id
+        output["unavailable"].pop("selected_control_id", None)
+    else:
+        output["unavailable"]["selected_control_id"] = "outside-synthetic-id-format"
+
+
+def _measure_whole_response(reply, output):
+    candidates = reply.get("candidates")
+    if not isinstance(candidates, list) or len(candidates) != 1:
+        return None
+    candidate = candidates[0]
+    content = candidate.get("content") if isinstance(candidate, dict) else None
+    parts = content.get("parts") if isinstance(content, dict) else None
+    texts = [
+        part["text"]
+        for part in (parts if isinstance(parts, list) else [])
+        if isinstance(part, dict) and not part.get("thought") and isinstance(part.get("text"), str)
+    ]
+    if texts:
+        unavailable = output["unavailable"]
+        unavailable.pop("whole_json_syntax_valid", None)
+        try:
+            value = from_json("".join(texts), allow_inf_nan=False)
+        except ValueError:
+            output["whole_json_syntax_valid"] = False
+            unavailable["whole_json_schema_valid"] = "invalid-json-syntax"
+        else:
+            output["whole_json_syntax_valid"] = True
+            unavailable.pop("whole_json_schema_valid", None)
+            try:
+                Answer.model_validate(value)
+            except SchemaError:
+                output["whole_json_schema_valid"] = False
+            else:
+                output["whole_json_schema_valid"] = True
+            if isinstance(value, dict):
+                _measure_control_id(output, value.get("control_id"))
+    finish_reason = candidate.get("finishReason") if isinstance(candidate, dict) else None
+    if finish_reason in ("MAX_TOKENS", "SAFETY", "RECITATION"):
+        return f"finish-{finish_reason.lower().replace('_', '-')}"
+    return None
+
+
 def schema_condition(profile, enabled, transport=None):
-    from focuswitness.errors import FocusWitnessError
-    from focuswitness.sdk import run_sdk_turn
+    from focuswitness import sdk
+    from focuswitness.errors import FocusWitnessError, SdkBoundaryError
+
+    output = {
+        "sdk_typed_output_valid": None,
+        "whole_json_syntax_valid": None,
+        "whole_json_schema_valid": None,
+        "selected_control_id": None,
+        "expected_id_match": None,
+        "unavailable": {
+            "sdk_typed_output_valid": "sdk-validation-not-reached",
+            "whole_json_syntax_valid": "no-provider-answer-text",
+            "whole_json_schema_valid": "no-provider-answer-text",
+            "selected_control_id": "no-parseable-string-id",
+            "expected_id_match": "no-parseable-string-id",
+        },
+        "failure": None,
+    }
+    # Observe the native answer and pinned SDK validator without changing either result.
+    decode_response = sdk.GeminiConversation.response
+    coerce_output = sdk.Agent._coerce_output
+
+    def observe_response(conversation, reply, model, exposed):
+        finish_failure = _measure_whole_response(reply, output)
+        try:
+            return decode_response(conversation, reply, model, exposed)
+        except SdkBoundaryError:
+            output["failure"] = {
+                "stage": "gemini-response",
+                "reason": finish_failure or "wire-contract-rejected",
+            }
+            raise
+
+    def observe_coercion(agent, text):
+        try:
+            typed = coerce_output(agent, text)
+        except AgentOutputValidationError:
+            output["unavailable"].pop("sdk_typed_output_valid", None)
+            output["sdk_typed_output_valid"] = False
+            output["failure"] = {
+                "stage": "sdk-typed-output",
+                "reason": "agent-output-validation-error",
+            }
+            raise
+        output["unavailable"].pop("sdk_typed_output_valid", None)
+        output["sdk_typed_output_valid"] = isinstance(typed, Answer)
+        if isinstance(typed, Answer) and output["expected_id_match"] is None:
+            _measure_control_id(output, typed.control_id)
+        return typed
 
     wires, diagnostics = [], []
     started = time.monotonic()
-    try:
-        result = run_sdk_turn(
-            profile_path=profile,
-            instructions="Return one JSON object. Use the synthetic observation only.",
-            user_message=PROMPT,
-            output_type=Answer,
-            strict_response_schema=enabled,
-            tool_exposure_allowed=(),
-            live=transport is None,
-            transport=transport,
-            max_provider_requests=1,
-            max_completion_tokens=128,
-            timeout_seconds=60,
-            wire_observer=wires.append,
-            diagnostic_observer=diagnostics.append,
-        )
+    with (
+        patch.object(sdk.GeminiConversation, "response", observe_response),
+        patch.object(sdk.Agent, "_coerce_output", observe_coercion),
+    ):
         try:
-            strict_match = Answer.model_validate_json(result.clean_text).control_id == "c_37"
-        except SchemaError:
-            strict_match = False
-        output = {
-            "typed_matches": getattr(result.typed_output, "control_id", None) == "c_37",
-            "whole_json_matches": strict_match,
-            "sdk_state": result.run_state,
-            "failure": None,
-        }
-    except FocusWitnessError as exc:
-        output = {"typed_matches": False, "whole_json_matches": False, "failure": exc.failure.code}
+            result = sdk.run_sdk_turn(
+                profile_path=profile,
+                instructions="Return one JSON object. Use the synthetic observation only.",
+                user_message=PROMPT,
+                output_type=Answer,
+                strict_response_schema=enabled,
+                tool_exposure_allowed=(),
+                live=transport is None,
+                transport=transport,
+                max_provider_requests=1,
+                max_completion_tokens=128,
+                timeout_seconds=60,
+                wire_observer=wires.append,
+                diagnostic_observer=diagnostics.append,
+            )
+        except FocusWitnessError as exc:
+            if output["failure"] is None:
+                status = next((wire.http_status for wire in wires if wire.http_status), None)
+                output["failure"] = (
+                    {"stage": "provider-http", "reason": f"http-{status}"}
+                    if status is not None and status != 200
+                    else {"stage": exc.failure.stage, "reason": exc.failure.code}
+                )
+        else:
+            output["sdk_state"] = result.run_state
+            if output["whole_json_syntax_valid"] is None:
+                output["failure"] = {"stage": "whole-json", "reason": "no-provider-answer-text"}
+            elif output["whole_json_syntax_valid"] is False:
+                output["failure"] = {"stage": "whole-json", "reason": "invalid-json-syntax"}
+            elif not output["whole_json_schema_valid"]:
+                output["failure"] = {"stage": "whole-json", "reason": "schema-invalid"}
+            elif output["expected_id_match"] is False:
+                output["failure"] = {"stage": "expected-id", "reason": "unexpected-control-id"}
     metering = [wire.model_dump(mode="json") for wire in wires]
     for row in metering:
         if not any(
@@ -486,7 +595,8 @@ def schema_wire_probe(profile):
         {"inline_schema": False, "tools": False},
         {"inline_schema": True, "tools": False},
     ]
-    assert all(row["typed_matches"] and row["whole_json_matches"] for row in cases)
+    assert all(row["sdk_typed_output_valid"] and row["expected_id_match"] for row in cases)
+    assert all(row["whole_json_syntax_valid"] is False for row in cases)
     assert all(len(row["wires"]) == 1 for row in cases)
     assert all(row["wires"][0]["prompt_tokens"] is None for row in cases)
     return {
@@ -586,6 +696,8 @@ def offline_matrix(profile, selected=()):
 
 def live_contrast(profile, emit):
     report = report_header(profile, "live-schema-contrast")
+    report["expected_control_id"] = EXPECTED_CONTROL_ID
+    report["probe_sha256"] = digest(Path(__file__).read_bytes())
     report["request_ceiling"] = 2
     report["completion_token_cap_per_request"] = 128
     report["timeout_seconds_per_condition"] = 60
