@@ -74,11 +74,15 @@ def test_dashboard_startup_is_keyless(workspace, monkeypatch):
     assert main(["tui", "--plain"], stdin=io.StringIO(), stdout=output) == 0
     assert "0.1.26" in output.getvalue()
     assert "gemini-3.5-flash-lite" in output.getvalue()
-    assert "Explore recorded investigation" in output.getvalue()
+    assert "Investigations & evidence" in output.getvalue()
+    assert "Quick-start demonstration" in output.getvalue()
+    assert "WORKSPACE" in output.getvalue() and "RESOURCES" in output.getvalue()
     assert "\x1b" not in output.getvalue()
     workspace.handle("down")
     workspace.handle("enter")
-    workspace.handle("1")
+    assert workspace.screen == "library"
+    workspace.handle("esc")
+    workspace.handle("4")
     wait(workspace)
     assert workspace.screen == "recorded"
     assert RECORDING in rendered(workspace)
@@ -97,6 +101,40 @@ def test_dashboard_startup_is_keyless(workspace, monkeypatch):
     assert "Keyboard help" in rendered(workspace)
     workspace.handle("esc")
     assert workspace.screen == "recorded"
+    workspace.handle("esc")
+    assert workspace.screen == "dashboard"
+    assert RECORDING not in rendered(workspace)
+
+
+def test_dashboard_groups_and_highlights_across_terminal_sizes(workspace):
+    for width, height in ((52, 22), (78, 24), (118, 36)):
+        visible = rendered(workspace, width, height)
+        assert visible.index("WORKSPACE") < visible.index("New investigation")
+        assert visible.index("RESOURCES") < visible.index("Quick-start demonstration")
+        assert "Workspace readiness" in visible and "Quick start" in visible
+        assert "Evaluation dashboard" not in visible and "SDK engineering findings" not in visible
+        assert visible.count("›") == 1
+        assert "› 1  New investigation" in visible
+    wide_header = next(
+        line for line in rendered(workspace, 118, 36).splitlines() if "WORKSPACE" in line
+    )
+    assert wide_header.index("WORKSPACE") < wide_header.index("Workspace readiness")
+
+
+def test_project_insights_preserve_both_reports(workspace):
+    workspace.handle("5")
+    assert workspace.screen == "insights"
+    assert "Evaluation dashboard" in rendered(workspace)
+    assert "SDK engineering findings" in rendered(workspace)
+    workspace.handle("enter")
+    assert "20/24" in rendered(workspace)
+    workspace.handle("esc")
+    workspace.handle("tab")
+    workspace.handle("enter")
+    assert "Tested with OpenMinion 0.1.26" in rendered(workspace)
+    workspace.handle("esc")
+    workspace.handle("esc")
+    assert "› 5  Project insights" in rendered(workspace)
 
 
 def test_recorded_pipeline_does_not_invent_tools_or_usage(recorded, workspace):
@@ -191,7 +229,14 @@ def test_verdict_presentation_never_claims_certification_without_evidence(
     if status == "WITNESSED":
         assert "3 candidate focus failures · 3 reference passes" in visible
         assert "final · focus-return-v1 · line 785" in visible
-        assert state.eligible_artifact_hash in visible
+        assert "FOCUS MISMATCH" not in visible
+        details = next(action for name, action in workspace.actions() if name == "Evidence details")
+        details()
+        inventory = rendered(workspace, 118, 36)
+        assert "generated/test_focus.py" in inventory
+        assert state.eligible_artifact_hash in inventory
+        workspace.handle("enter")
+        assert "No SDK observation pages" in rendered(workspace)
     else:
         assert "Test  Certified" not in visible
 

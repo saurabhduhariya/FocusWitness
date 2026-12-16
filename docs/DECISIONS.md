@@ -90,3 +90,7 @@ The operator authorized implementing the Step 14.2 terminal presentation before 
 The TUI uses Rich 15.0.0, which was already present in the locked OpenMinion dependency graph, and the Python standard library terminal driver. Making Rich a direct dependency leaves the resolved package versions and the detached export lock intact. The UI invokes the existing CLI workflows and adds observation callbacks and cooperative cancellation where a terminal worker needs them. Recorded playback and dashboard reports read sealed evidence and a source-hashed report projection.
 
 Step 14.1 is deferred. The planned original synthetic Radix-inspired pair would require provenance documentation, two new independently checked builds, same-byte detached certification and browser evidence. The verified booking pair already exercises the required demonstration flow. The time for a second pair went to the terminal and release checks. Portal, model additions, external ecosystem integration, a web UI, upstream changes and broader contracts are deferred.
+
+### Pre-packaging terminal navigation
+
+The dashboard groups investigation, evidence and verification as workspace tasks. The bundled demonstration and project reports sit under resources. The results screen prioritizes the verdict and certification status, with source and hashes in Evidence details. Compact terminals stack the readiness summary below the full menu. The existing offline readiness checks determine the status at startup.

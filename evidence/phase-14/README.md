@@ -64,3 +64,24 @@ A focused intermediate check initially reported two test assertion failures beca
 ## Phase 14 exit
 
 **14.2 VERIFIED. GO for Phase 15 entry.** The full offline checkpoint ran to completion once. The final focused pass also covered final terminal rendering and credential redaction, the wrapped publication approval, and the additional reordered-pair replay assertion. The Phase 14 work occupied approximately half an hour of the operator session, including the 10-minute, 42-second release checkpoint. Phase 15 clean installation in the project and detached environments, CI, and release-candidate approval remain pending.
+
+## Pre-packaging dashboard refinement
+
+Step 14.2 follow-up on December 16, 2026 IST from `e04e9bc` (about six minutes including focused checks and terminal capture). The Rich dashboard now groups daily actions under **Workspace** and supporting screens under **Resources**. **Quick-start demonstration** opens the verified recording with its recorded-evidence banner. **Project insights** opens the existing evaluation and SDK findings. The verdict screen shows the result and test status. The source path, hashes, and observed controls are available through **Evidence details**, and the standalone comparison and focus trace remain directly accessible.
+
+The existing installed CLI ran in a real pseudo-terminal with the three provider credential variables removed. Local readiness passed. The capture driver used actual arrow, Enter, Escape and number-key input to verify selection, direct quick start, evidence detail navigation, both insights reports and exit. The first narrow-layout check found the Quick start panel below the viewport and the initial focused run had 1 failure. The compact summary brought readiness and quick-start information into view with the entire menu. The final capture pass exited 0. [54×22 dashboard](screens/dashboard-refined-54.png) · [80×24 dashboard](screens/dashboard-refined-80.png) · [120×36 dashboard](screens/dashboard-refined-120.png)
+
+```bash
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
+export FOCUSWITNESS_EXPORT_PYTHON="$PWD/.venv-export/bin/python"
+export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+unset GEMINI_API_KEY GROQ_API_KEY OPENAI_API_KEY
+.venv/bin/python -m pytest -q tests/tui -m 'not browser' --tb=short --show-capture=no
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+git diff --check
+```
+
+The final focused run passed 22 tests in 3.60 s, with the two existing fresh-browser regression tests deselected. Lint, format and Git whitespace checks exited 0. The captured readiness check launched local Chromium. The walkthrough of the witness used the sealed archive. Zero hosted requests and zero benchmark runs occurred. The scope covered the three TUI presentation modules, focused navigation tests, operator docs and three dashboard captures. The archive, report projections, dependencies and CLI code matched `e04e9bc`. The original 712-check checkpoint above records the previous Phase 14 implementation.
+
+**Step 14.2 remains verified. GO for Phase 15 entry.** Packaging is pending.

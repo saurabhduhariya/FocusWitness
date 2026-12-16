@@ -356,8 +356,6 @@ class RunView:
                     label(
                         "Test", "Certified" if self.status == "WITNESSED" else "Provisional", style
                     ),
-                    label("Artifact", f"{self.source} → {ARTIFACT}"),
-                    label("SHA-256", state.eligible_artifact_hash or UNKNOWN),
                 ]
             )
             raw = self.bundle.files.get("checks/receipts.json")

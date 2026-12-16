@@ -40,9 +40,10 @@ THEME = Theme(
         "warn": "color(221)",
         "bad": "color(203)",
         "muted": "color(249)",
-        "border": "color(240)",
-        "header": "bold color(81) on color(236)",
-        "selected": "bold color(81) on color(237)",
+        "border": "color(242)",
+        "brand": "bold color(234) on color(81)",
+        "header": "bold color(255) on color(236)",
+        "selected": "bold color(231) on color(24)",
     }
 )
 RECORDING = "RECORDED EVIDENCE — NO LIVE INFERENCE"
@@ -176,6 +177,8 @@ class Workspace:
         if self.screen == "result" and not (self.history and self.history[-1][0] == "recorded"):
             self.dashboard()
         elif self.history:
+            if self.screen == "recorded":
+                self.view, self.mode = None, ""
             self.screen, self.selection, self.offset = self.history.pop()
 
     def cancel(self) -> None:
@@ -471,12 +474,17 @@ class Workspace:
         if self.screen == "dashboard":
             return [
                 ("New investigation", lambda: self.navigate("setup")),
-                ("Explore recorded investigation", lambda: self.navigate("library")),
+                ("Investigations & evidence", lambda: self.navigate("library")),
                 ("Verify regression test", lambda: self.navigate("verify")),
-                ("Evaluation dashboard", lambda: self.navigate("evaluation")),
-                ("SDK engineering findings", lambda: self.navigate("findings")),
+                ("Quick-start demonstration", lambda: self.load(str(DEMO))),
+                ("Project insights", lambda: self.navigate("insights")),
                 ("Environment diagnostics", lambda: self.navigate("diagnostics")),
                 ("Exit", lambda: setattr(self, "running", False)),
+            ]
+        if self.screen == "insights":
+            return [
+                ("Evaluation dashboard", lambda: self.navigate("evaluation")),
+                ("SDK engineering findings", lambda: self.navigate("findings")),
             ]
         if self.screen == "setup":
             return [
@@ -505,7 +513,7 @@ class Workspace:
             return [
                 ("Bundled verified witness", lambda: self.load(str(DEMO))),
                 (
-                    "Open another sealed bundle",
+                    "Open saved investigation",
                     lambda: self.ask("Path to a sealed run directory", self.load),
                 ),
             ]
@@ -517,7 +525,7 @@ class Workspace:
                     lambda: self.replay("check-export", DEMO, reordered=True),
                 ),
                 (
-                    "Replay an authorized local pair",
+                    "Replay with local builds",
                     lambda: self.fields(
                         (
                             "Path to a sealed run directory",
@@ -534,29 +542,30 @@ class Workspace:
             view = self.view
             actions = []
             if self.screen == "recorded":
-                actions.append(("Verdict", lambda: self.navigate("result")))
+                actions.append(("View verdict", lambda: self.navigate("result")))
             actions += [
                 ("Compare builds", lambda: self.navigate("compare")),
                 ("Focus trace", lambda: self.navigate("trace")),
-                ("Observed controls", lambda: self.navigate("controls")),
-                ("Evidence files", lambda: self.navigate("evidence")),
             ]
             if view.artifact is not None:
                 actions.append(("Preview test", lambda: self.navigate("preview")))
             if view.publication_allowed:
                 actions.append(
                     (
-                        "Provisional export"
+                        "Export provisional test"
                         if view.status == "OBSERVED_MISMATCH"
-                        else "Approve export",
+                        else "Export regression test",
                         lambda: self.ask("Destination .py in an existing directory", self.export),
                     )
                 )
             if view.replayable:
-                actions.append(("Fresh offline replay", lambda: self.replay("verify", view.source)))
+                actions.append(("Run offline replay", lambda: self.replay("verify", view.source)))
+            actions.append(("Evidence details", lambda: self.navigate("evidence")))
             if self.screen == "result":
                 actions.append(("Dashboard", self.dashboard))
             return actions
+        if self.screen == "evidence" and self.view:
+            return [("Observed controls", lambda: self.navigate("controls"))]
         if self.screen == "diagnostics":
             return [("Run local checks again", self.diagnostics)]
         if self.screen == "live":
@@ -638,7 +647,8 @@ class Workspace:
         elif key == "enter" and actions:
             actions[self.selection % len(actions)][1]()
         elif key in "123456789" and len(key) == 1 and int(key) <= len(actions):
-            actions[int(key) - 1][1]()
+            self.selection = int(key) - 1
+            actions[self.selection][1]()
 
     def controls(self):
         data = self.progress if self.job else Progress()
@@ -663,39 +673,49 @@ class Workspace:
             )
         return text("No browser observation pages received yet.", "muted")
 
-    def dashboard_info(self):
+    def dashboard_info(self, *, compact: bool = False):
         package = self.components.get("openminion", {})
         profile = self.components.get("profile", {})
-        return Panel(
-            Group(
-                text("Keyboard regression evidence", "bold"),
-                text(
-                    "Turn a keyboard focus complaint into an independently verified Playwright test."
+        default_provider = self.options.provider or ("Custom" if self.options.profile else "gemini")
+        provider = profile.get("provider", default_provider)
+        model = profile.get("model") or UNKNOWN
+        sdk = package.get("version") or installed_sdk()
+        status_style = "good.bold" if self.diagnostics_status == "Ready" else "warn.bold"
+        if compact:
+            return Group(
+                label("Workspace readiness", self.diagnostics_status, status_style),
+                label("Profile", f"{provider} · {model}"),
+                label("OpenMinion", sdk),
+                label("Quick start", "4 · Open the verified recording offline"),
+            )
+        return Group(
+            Panel(
+                Group(
+                    text(self.diagnostics_status, status_style),
+                    label("Provider", provider),
+                    label("Model", model),
+                    label("OpenMinion", sdk),
                 ),
-                text(""),
-                label("OpenMinion", package.get("version") or installed_sdk()),
-                label(
-                    "Profile",
-                    f"{profile.get('provider', 'Custom' if self.options.profile else self.options.provider or 'gemini')} · {profile.get('model') or UNKNOWN}",
-                ),
-                label(
-                    "Environment",
-                    self.diagnostics_status,
-                    "good" if self.diagnostics_status == "Ready" else "warn",
-                ),
-                text(""),
-                text("Recorded evidence is available offline.", "accent"),
+                title="Workspace readiness",
+                title_align="left",
+                box=box.ROUNDED,
+                border_style="border",
             ),
-            title="Workspace",
-            title_align="left",
-            box=box.ROUNDED,
-            border_style="border",
+            text(""),
+            Panel(
+                Group(
+                    text("Explore the bundled booking witness.", "bold"),
+                    text("Choose 4 to inspect the recorded verdict and test offline.", "muted"),
+                ),
+                title="Quick start",
+                title_align="left",
+                box=box.ROUNDED,
+                border_style="border",
+            ),
         )
 
     def body(self, width: int):
         view = self.view
-        if self.screen == "dashboard":
-            return self.dashboard_info()
         if self.screen == "setup":
             profile = self.components.get("profile", {})
             caps = DEFAULT_CAPS
@@ -710,9 +730,9 @@ class Workspace:
                 label("Build scope", self.options.project_root),
             )
         if self.screen == "library":
-            return text(
-                "Inspect a sealed run and play its recorded host events. A fresh browser replay is a separate action."
-            )
+            return text("Open a sealed run to review its verdict, timeline, and test.")
+        if self.screen == "insights":
+            return text("Read the published evaluation and OpenMinion findings.")
         if self.screen == "verify":
             return text(
                 "Replay the sealed interaction in sandboxed Chromium and run eligible standalone tests in the detached environment."
@@ -723,7 +743,7 @@ class Workspace:
             return self.pipeline(width)
         if self.screen == "result":
             if view:
-                return Group(view.verdict(), view.comparison(width))
+                return view.verdict()
             failure = self.failure
             status = "CANCELLED" if failure and failure.code == 130 else "FAILED"
             return Panel(
@@ -863,7 +883,7 @@ def installed_sdk() -> str:
 
 
 def launch(session: _Session) -> int:
-    from focuswitness.tui.terminal import run_terminal
+    from focuswitness.tui.terminal import DASHBOARD_DESCRIPTION, dashboard_content, run_terminal
 
     workspace = Workspace(session.args)
     if (
@@ -884,10 +904,8 @@ def launch(session: _Session) -> int:
             highlight=False,
             markup=False,
         )
-        console.print(text("FocusWitness · Keyboard regression evidence", "bold"))
-        console.print(workspace.dashboard_info())
-        for index, (name, _) in enumerate(workspace.actions(), 1):
-            console.print(text(f"{index}. {name}"))
+        console.print(text("FocusWitness", "bold"), text(DASHBOARD_DESCRIPTION))
+        console.print(dashboard_content(workspace, 0, highlight=False))
         console.print(
             text(
                 "Interactive mode requires a terminal. Run focuswitness inspect recorded-run for the bundled witness."

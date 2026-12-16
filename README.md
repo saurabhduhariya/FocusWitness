@@ -43,7 +43,7 @@ The historical Phase 5 and Phase 6 Groq probes support automatic selection. Set 
 uv run --no-sync focuswitness tui
 ```
 
-Choose **Explore recorded investigation** for the key-free judge walkthrough. Step through the sealed booking witness, compare the two focus outcomes, inspect the generated test, or request a new offline browser replay. The dashboard checks the local environment without sending provider requests. Live investigations and local publication use the existing consent and approval prompts.
+Choose **Quick-start demonstration** for the key-free judge walkthrough. Step through the sealed booking witness, compare the two focus outcomes, inspect the generated test, or request a new offline browser replay. The dashboard checks the local environment without sending provider requests. Live investigations and local publication use the existing consent and approval prompts.
 
 The TUI uses Rich 15.0.0 from the existing dependency graph and the standard Linux terminal driver. `focuswitness tui --plain` prints the dashboard for redirected or noninteractive use. [Setup, keyboard controls, and judge walkthrough](docs/TUI.md)
 
