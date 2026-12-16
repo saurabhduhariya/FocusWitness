@@ -1,0 +1,66 @@
+# Phase 14 · Judge-ready terminal workspace
+
+The work started December 16, 2026 IST from `3db3ee1` on a clean `main`. Phase 13 had exited GO. The operator authorized bringing the Step 14.2 terminal work ahead of Phase 15. The original plan scheduled optional enhancements after the required release gates, including packaging and submission. Phase 15 clean installs, CI and release-candidate approval remain separate pending gates.
+
+## Scope and deliverables
+
+- **14.1 · DEFERRED.** The original plan's Radix #2270 option is feasible as a separate, original MIT fixture. It would require provenance review, two new reviewed builds, targeted browser coverage and same-byte detached certification. The booking witness already demonstrates the focus-return contract and survived an independent fresh replay. Phase 14 time went to the terminal, accessibility of the interface and regression checks. [Assigned option](../../docs/planning/planning/PHASES_12_17.md#step-141--document-a-real-world-analogue-or-ecosystem-control)
+- **14.2 · Terminal presentation.** Added Rich rendering and a standard-library keyboard driver in `src/focuswitness/tui/`, package metadata for Rich and the evaluation projection, interface hooks in `cli.py`, `intent.py`, `investigate.py` and `testcheck.py`, and a single bundled recording path in `_cli_assets.py`. The UI reads the existing sealed events, browser traces, and detached test receipts. The authoring, replay, seal, and publication commands use their original trusted workflows. [Walkthrough](../../docs/TUI.md) · [Focused tests](../../tests/tui/test_workspace.py)
+- **Deferred enhancements.** Portal, additional models, external ecosystem integration, a web UI, upstream contributions and broader accessibility contracts. Step 13.2 remains deferred.
+
+Rich 15.0.0 was already in the dependency graph and is now directly declared. The resolution still has 50 packages. The separate pytest environment uses the existing export lock. The packaged benchmark projection carries SHA-256 hashes for the existing Phase 12 reports. Tests check the projection against their published counts. The UI displays the original 10/24 and v2 20/24 dispositions and identifies the reused cases and the stronger deterministic baseline.
+
+## Verified workflows and screen inspection
+
+The installed `.venv/bin/focuswitness tui --run-root /tmp/<temporary>/runs` ran in a real pseudo-terminal at 80×24, 120×36 and 54×22. The driver sent actual key input. libvterm decoded screen cells from the running process and Pillow encoded the captured cells in PNG. Screen content came from the application. The compact pass found that background startup diagnostics could block opening the recording and could push the hosted disclosure below the visible review area. Independent diagnostics and reordered review text resolved both issues. The final capture pass exited 0.
+
+The inspected screens included dashboard and local readiness, investigation setup, consent, cancellation, recorded playback and activity, verdict, side-by-side and stacked comparisons, test preview, evaluation, SDK findings, and invalid-evidence error. The fresh offline replay showed the active replay stage and ended with three candidate focus failures and three reference passes in its new linked run. Key-free tests also exercised evidence inventory, trace and control pages, missing observation data, stable JSON compatibility, and approval and denial.
+
+- 120×36 local diagnostics and dashboard. [Dashboard](screens/dashboard-120.png)
+- 80×24 live setup stopped at the real consent prompt. [Hosted disclosure](screens/consent-80.png)
+- 80×24 playback of the existing verified recording. [Recorded timeline](screens/timeline-80.png) · [Candidate and reference](screens/comparison-80.png)
+- 80×24 new independent replay in sandboxed Chromium. [Fresh offline progress](screens/fresh-replay-progress-80.png)
+- 120×36 read-only published metrics. [Evaluation](screens/evaluation-120.png)
+
+The live flow was exercised through the hosted-disclosure prompt and cancellation. The progress screen was exercised during real offline browser work. Provider-event mapping was checked with stored events and unit receipt shapes. Phase 14 sent **zero hosted requests**. The two final fresh replay bundles each passed manifest validation and certified SHA-256 `533c20900d079bd697d6053531048157648760c542a68ef756c30f91ccb7e3ce` on their respective build pairs. The archived witness has no SDK observation pages, request starts or token measurements. Its browser traces still show the controls reached by keyboard. Where the adapter lacks request-start or token telemetry, the display marks it unavailable.
+
+## Offline checkpoint
+
+Commands below used Python 3.11.18, the locked local environment, and sandboxed Playwright Chromium. The normal workspace sandbox blocked nested Chromium at first. The approved targeted and release test commands ran outside the workspace sandbox with Chromium's own sandbox enabled and all three provider credential variables removed. The operator's provider approval workflow was never accepted during Phase 14.
+
+```bash
+export UV_CACHE_DIR="$PWD/.uv-cache"
+export UV_PYTHON_INSTALL_DIR="$PWD/.uv-python"
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
+export FOCUSWITNESS_EXPORT_PYTHON="$PWD/.venv-export/bin/python"
+export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+unset GEMINI_API_KEY GROQ_API_KEY OPENAI_API_KEY
+
+uv lock --check --offline
+uv sync --check --locked --offline
+uv pip check --python .venv/bin/python
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+git diff --check
+
+.venv/bin/python -m pytest -q --tb=short --show-capture=no tests/tui tests/e2e/test_cli_offline.py tests/e2e/test_cli_author.py tests/integration/test_recovery.py tests/integration/test_investigate.py tests/integration/test_evidence.py tests/integration/test_security.py tests/integration/test_publish.py tests/unit/test_intent.py
+.venv/bin/python -m pytest -q tests/tui --tb=short --show-capture=no
+.venv/bin/python -m pytest -q -m 'not live_model' --tb=short --show-capture=no --junitxml /tmp/focuswitness-phase14-offline.xml
+```
+
+| Check | Actual result |
+| --- | --- |
+| Affected P0 and first TUI pass | 135 passed in 98.59 s, exit 0 |
+| Final TUI tests | 22 passed in 27.96 s, exit 0. Includes two genuine offline Chromium runs on the bundled and reordered fixtures. |
+| Required offline release checkpoint | 712 passed, 16 live-model checks deselected in 641.62 s, exit 0. JUnit report generated at `/tmp/focuswitness-phase14-offline.xml`. |
+| Ruff lint, format and Git whitespace | Exit 0 |
+| Offline lock, installed environment and package compatibility | Exit 0, 50 packages |
+| Phase 12 and 13 archive comparison | Exit 0, byte-identical tracked artifacts |
+
+The archive comparison was `git diff --exit-code 3db3ee1 -- evidence/phase-12 evidence/phase-13 examples/recorded-run src/focuswitness/resources/cli-assets.zip`. The original and v2 ledger SHA-256 values remain `270ae8d9e6779d236273d887f14062093794732d25b76486f30c73f48e5c51e7` and `abceaa5e5728f2bdb6dbc69839b2347ecad4cbfd3a5c76abfa7cf50e1ebb3f0b`. Both Phase 13 live schema receipts match their published digests. The archived witness was read through the packaged example and remained unmodified.
+
+A focused intermediate check initially reported two test assertion failures because a long temporary export destination wrapped across two terminal lines. The check now reconstructs the displayed path across line breaks, and both approval paths passed in the final focused run. The affected P0 checkpoint preceded the final layout and display-redaction adjustments. The focused run covers those adjustments.
+
+## Phase 14 exit
+
+**14.2 VERIFIED. GO for Phase 15 entry.** The full offline checkpoint ran to completion once. The final focused pass also covered final terminal rendering and credential redaction, the wrapped publication approval, and the additional reordered-pair replay assertion. The Phase 14 work occupied approximately half an hour of the operator session, including the 10-minute, 42-second release checkpoint. Phase 15 clean installation in the project and detached environments, CI, and release-candidate approval remain pending.

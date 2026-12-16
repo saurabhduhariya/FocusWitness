@@ -7,18 +7,25 @@ import os
 import re
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from importlib import metadata
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from typing import Any, TextIO
 
 from pydantic import ValidationError
 
 from focuswitness._storage import open_directory, read_regular
-from focuswitness.contracts import CanonicalModel, IdentifierName, Slug, canonical_json_str
+from focuswitness.contracts import (
+    CanonicalModel,
+    IdentifierName,
+    IntentDraft,
+    Slug,
+    canonical_json_str,
+)
 from focuswitness.errors import (
     SCHEMA_VERSION,
     ContractValidationError,
@@ -38,6 +45,7 @@ _DESCRIPTIONS = {
     "check-export": "Certify the exact recorded test bytes using isolated pytest",
     "export": "Review and approve a no-replace write into an existing directory",
     "evaluate": "Freeze, execute, or audit the A/B/C benchmark",
+    "tui": "Open the FocusWitness terminal workspace",
 }
 _UNSAFE_PATH = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 _CHROMIUM_PROBE = """
@@ -211,6 +219,13 @@ def build_parser(
     evaluate.add_argument("--repetitions", type=int, choices=(1, 2, 3), default=3)
     evaluate.add_argument("--seed", type=int, default=17)
     project(evaluate)
+
+    tui = command("tui")
+    profile = tui.add_mutually_exclusive_group()
+    profile.add_argument("--profile", type=_path)
+    profile.add_argument("--provider", choices=("gemini", "groq"))
+    tui.add_argument("--plain", action="store_true", help="Print the offline dashboard")
+    project(tui)
     return parser
 
 
@@ -222,6 +237,10 @@ class _Session:
     err: TextIO
     mode: str
     emitted: bool = False
+    cancel_event: Event | None = None
+    on_run: Callable[[Path], None] | None = None
+    on_progress: Callable[[str, Any], None] | None = None
+    supplied_draft: IntentDraft | None = None
 
     def see(self, message: str) -> None:
         self.err.write(message + "\n")
@@ -439,7 +458,7 @@ def _author(session: _Session) -> CommandResult:
     from focuswitness.config import DEFAULT_CAPS, load_case_intake, validate_sdk_profile_file
     from focuswitness.contracts import CaseSpec, canonical_json_bytes
     from focuswitness.evidence import create_run, finalize
-    from focuswitness.intent import confirm
+    from focuswitness.intent import confirm, preview
     from focuswitness.investigate import investigate
     from focuswitness.replay import ValidatedReplay
     from focuswitness.state import TERMINAL_INVESTIGATION_STATES
@@ -503,6 +522,10 @@ def _author(session: _Session) -> CommandResult:
             parent_run=case.parent_run,
             reference_requested=reference is not None,
         )
+        if session.on_run is not None:
+            session.on_run(run.run_dir)
+        if session.on_progress is not None:
+            session.on_progress("intake", (case, intake))
         session.see(f"Run {run.run_id}")
         manifests = {
             "case": case,
@@ -511,8 +534,24 @@ def _author(session: _Session) -> CommandResult:
         }
         stage_error = None
         try:
+            options = {}
+            supplied_draft = intake.draft or session.supplied_draft
+            if session.cancel_event is not None:
+                options["cancel_event"] = session.cancel_event
+            if session.on_progress is not None:
+                options["diagnostic_observer"] = lambda item: session.on_progress(
+                    "intent-diagnostic", item
+                )
+                if supplied_draft is not None:
+                    session.on_progress("draft-preview", preview(supplied_draft))
             intent = confirm(
-                case, profile, run, supplied_draft=intake.draft, ask=session.ask, show=session.see
+                case,
+                profile,
+                run,
+                supplied_draft=supplied_draft,
+                ask=session.ask,
+                show=session.see,
+                **options,
             )
             if intent is not None:
                 if not summary.api_key_env or not os.environ.get(summary.api_key_env, "").strip():
@@ -527,10 +566,16 @@ def _author(session: _Session) -> CommandResult:
                     candidate=candidate,
                     profile=profile,
                     max_provider_requests=args.max_provider_requests,
+                    **_verification_options(session),
                 )
                 if result.plan is not None:
                     verify_run(
-                        run, case, ValidatedReplay(result.plan, intent), candidate, reference
+                        run,
+                        case,
+                        ValidatedReplay(result.plan, intent),
+                        candidate,
+                        reference,
+                        **_verification_options(session),
                     )
         except (FocusWitnessError, OSError, KeyboardInterrupt) as exc:
             if run.state.investigation_state in TERMINAL_INVESTIGATION_STATES:
@@ -561,6 +606,9 @@ def _doctor(session: _Session) -> CommandResult:
     )
 
     args = session.args
+    cancellation = (
+        {"cancel_event": session.cancel_event} if session.cancel_event is not None else {}
+    )
     if args.live and args.profile is None and args.provider is None:
         raise ContractValidationError("--live requires --provider or --profile", stage="intake")
     components = {
@@ -590,6 +638,7 @@ def _doctor(session: _Session) -> CommandResult:
                 root,
                 export_lock_bytes(),
                 DEFAULT_CAPS.startup_timeout_ms // 1000,
+                **cancellation,
             )
         except (OSError, FocusWitnessError):
             exported = False
@@ -608,6 +657,7 @@ def _doctor(session: _Session) -> CommandResult:
                     _environment(root),
                     15,
                     stdout=record,
+                    **cancellation,
                 )
             browser_version = (
                 _read(report, limit=128).decode("ascii").strip() if exit_status == 0 else ""
@@ -769,6 +819,19 @@ def main(
         "export": "recorded",
     }.get(command, command)
     session = _Session(args, sys.stdin if stdin is None else stdin, out, err, mode)
+    if command == "tui" and not args.json_output:
+        from focuswitness.tui.app import launch
+
+        return launch(session)
+    result = _execute(session)
+    if not session.emitted:
+        session.emit(result)
+    return result.code
+
+
+def _execute(session: _Session) -> CommandResult:
+    args = session.args
+    command = args.command
     interactive = command in ("author", "investigate", "export") or (
         command == "doctor" and args.live
     )
@@ -805,9 +868,7 @@ def main(
         result = CommandResult(130, "CANCELLED", "user-cancelled")
     except OSError:
         result = CommandResult(7, "FAILED", "application-error", {"stage": "io"})
-    if not session.emitted:
-        session.emit(result)
-    return result.code
+    return result
 
 
 def _dispatch(session: _Session) -> CommandResult:
@@ -818,7 +879,18 @@ def _dispatch(session: _Session) -> CommandResult:
         return _doctor(session)
     if command == "fixtures":
         return _fixtures(session)
+    if command == "tui":
+        return CommandResult(2, "FAILED", "invalid-input", {"stage": "intake"})
     return _offline(session)
+
+
+def _verification_options(session: _Session) -> dict[str, Any]:
+    options = {}
+    if session.cancel_event is not None:
+        options["cancel_event"] = session.cancel_event
+    if session.on_progress is not None:
+        options["on_progress"] = session.on_progress
+    return options
 
 
 def _verify(session: _Session, original) -> CommandResult:
@@ -911,6 +983,8 @@ def _verify(session: _Session, original) -> CommandResult:
     run = create_linked_retry(
         args.run_root, prior, mode="replay", reference_requested=reference is not None
     )
+    if session.on_run is not None:
+        session.on_run(run.run_dir)
     write_exclusive_artifact(run.run_dir / "intent.json", canonical_json_bytes(intent))
     write_exclusive_artifact(run.run_dir / "plan.json", canonical_json_bytes(plan))
     run.append_event(
@@ -933,7 +1007,7 @@ def _verify(session: _Session, original) -> CommandResult:
     )
     session.see(f"Replay mode · Run {run.run_id}")
     try:
-        verify_run(run, case, replay, candidate, reference)
+        verify_run(run, case, replay, candidate, reference, **_verification_options(session))
     except KeyboardInterrupt as exc:
         if run.state.investigation_state in TERMINAL_INVESTIGATION_STATES:
             raise

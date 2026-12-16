@@ -10,11 +10,13 @@ import subprocess
 import tempfile
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from importlib.resources import files
 from pathlib import Path
-from typing import Literal
+from threading import Event
+from typing import Any, Literal
 
 from focuswitness.config import DEFAULT_CAPS, RuntimeCaps
 from focuswitness.contracts import (
@@ -224,8 +226,15 @@ def _environment(directory: Path, url: str | None = None) -> dict[str, str]:
 
 
 def _launch(
-    args: list[str], cwd: Path, env: dict[str, str], timeout: int, *, stdout=subprocess.DEVNULL
+    args: list[str],
+    cwd: Path,
+    env: dict[str, str],
+    timeout: int,
+    *,
+    stdout=subprocess.DEVNULL,
+    cancel_event: Event | None = None,
 ) -> int | None:
+    _check_cancel(cancel_event)
     with subprocess.Popen(
         args,
         cwd=cwd,
@@ -236,7 +245,16 @@ def _launch(
         start_new_session=True,
     ) as proc:
         try:
-            return proc.wait(timeout=timeout)
+            if cancel_event is None:
+                return proc.wait(timeout=timeout)
+            deadline = time.monotonic() + timeout
+            while (remaining := deadline - time.monotonic()) > 0:
+                _check_cancel(cancel_event)
+                try:
+                    return proc.wait(timeout=min(0.1, remaining))
+                except subprocess.TimeoutExpired:
+                    continue
+            raise subprocess.TimeoutExpired(args, timeout)
         except BaseException as exc:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -246,6 +264,11 @@ def _launch(
             if isinstance(exc, subprocess.TimeoutExpired):
                 return None
             raise
+
+
+def _check_cancel(cancel_event: Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise KeyboardInterrupt
 
 
 _AUDIT = """
@@ -264,7 +287,9 @@ print(json.dumps({name(item): item.version for item in metadata.distributions()}
 """
 
 
-def _audit_interpreter(python: Path, cwd: Path, lock: bytes, timeout: int) -> bool:
+def _audit_interpreter(
+    python: Path, cwd: Path, lock: bytes, timeout: int, *, cancel_event: Event | None = None
+) -> bool:
     expected = dict(
         line.split()[0].split("==")
         for line in lock.decode().splitlines()
@@ -273,7 +298,12 @@ def _audit_interpreter(python: Path, cwd: Path, lock: bytes, timeout: int) -> bo
     destination = cwd / "interpreter.json"
     with destination.open("xb") as stream:
         rc = _launch(
-            [str(python), "-I", "-c", _AUDIT], cwd, _environment(cwd), timeout, stdout=stream
+            [str(python), "-I", "-c", _AUDIT],
+            cwd,
+            _environment(cwd),
+            timeout,
+            stdout=stream,
+            **({"cancel_event": cancel_event} if cancel_event is not None else {}),
         )
     return rc == 0 and parse_strict_json(_read_private(destination)) == expected
 
@@ -361,6 +391,8 @@ def _trial(
     python: Path,
     cwd: Path,
     timeout: int,
+    *,
+    cancel_event: Event | None = None,
 ) -> DetachedReceipt:
     source_path = cwd / "test_focus.py"
     source_path.write_bytes(artifact.source)
@@ -381,6 +413,7 @@ def _trial(
             cwd,
             _environment(cwd, server.entry_url),
             timeout,
+            **({"cancel_event": cancel_event} if cancel_event is not None else {}),
         )
         if rc is None:
             diagnostic = "timeout"
@@ -457,6 +490,8 @@ def check(
     python: Path | None = None,
     source: bytes | None = None,
     caps: RuntimeCaps = DEFAULT_CAPS,
+    cancel_event: Event | None = None,
+    on_progress: Callable[[str, Any], None] | None = None,
 ) -> Certification:
     """Certify the trusted rendering against the independent replay evidence."""
     if pre.disposition not in ("eligible_pair", "eligible_single"):
@@ -537,7 +572,10 @@ def check(
         lock_hash = sha256_bytes(lock)
         with tempfile.TemporaryDirectory(prefix="focuswitness-check-") as private:
             root = Path(private).resolve()
-            if not _audit_interpreter(python, root, lock, caps.offline_check_timeout_s):
+            cancellation = {"cancel_event": cancel_event} if cancel_event is not None else {}
+            if not _audit_interpreter(
+                python, root, lock, caps.offline_check_timeout_s, **cancellation
+            ):
                 return finish("export-environment-invalid")
             for build, server, replay in builds:
                 for trial in range(1, 4):
@@ -559,8 +597,11 @@ def check(
                         python,
                         cwd,
                         caps.offline_check_timeout_s,
+                        **cancellation,
                     )
                     receipts.append(receipt)
+                    if on_progress is not None:
+                        on_progress("detached", (server.role, receipt.check))
                     expected_outcome = "focus-fail" if server.role == "candidate" else "pass"
                     if receipt.check.outcome != expected_outcome:
                         return finish(
@@ -590,6 +631,8 @@ def verify_run(
     python: Path | None = None,
     caps: RuntimeCaps = DEFAULT_CAPS,
     source: bytes | None = None,
+    cancel_event: Event | None = None,
+    on_progress: Callable[[str, Any], None] | None = None,
 ) -> Certification:
     """Advance a validated investigation through independent replay and certification."""
     state = run.state
@@ -605,14 +648,36 @@ def verify_run(
     ):
         raise IntegrityError("Verification inputs do not match the recorded run", stage="replay")
     revision = run.apply_transition(state.revision, StartReplayEvent()).revision
+    cancellation = {"cancel_event": cancel_event} if cancel_event is not None else {}
+    _check_cancel(cancel_event)
     cand = run_build(
-        validated, candidate, case=case, role="candidate", run_id=run.run_id, caps=caps
+        validated,
+        candidate,
+        case=case,
+        role="candidate",
+        run_id=run.run_id,
+        caps=caps,
+        **cancellation,
     )
+    if on_progress is not None:
+        on_progress("replay", ("candidate", cand))
+    _check_cancel(cancel_event)
     ref = (
-        run_build(validated, reference, case=case, role="reference", run_id=run.run_id, caps=caps)
+        run_build(
+            validated,
+            reference,
+            case=case,
+            role="reference",
+            run_id=run.run_id,
+            caps=caps,
+            **cancellation,
+        )
         if case.reference is not None
         else None
     )
+    if ref is not None and on_progress is not None:
+        on_progress("replay", ("reference", ref))
+    _check_cancel(cancel_event)
     pre = preclassify(
         validated.intent,
         cand,
@@ -671,6 +736,8 @@ def verify_run(
                     python=python,
                     source=_read_private(artifact_path),
                     caps=caps,
+                    **cancellation,
+                    **({"on_progress": on_progress} if on_progress is not None else {}),
                 )
         except (OSError, FocusWitnessError):
             result = Certification(finalize(pre, ()), blocker="export-startup-error")
@@ -681,6 +748,7 @@ def verify_run(
         if not unchanged:
             # Preserve the trial receipts, but never certify a changed artifact.
             result = replace(result, verification=finalize(pre, ()), blocker="hash-drift")
+    _check_cancel(cancel_event)
     verification = result.verification
     if verification is not None:
         write_exclusive_artifact(

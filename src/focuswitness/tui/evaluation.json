@@ -1,0 +1,79 @@
+[
+  {
+    "name": "Original benchmark",
+    "groups": [
+      [
+        4,
+        6
+      ],
+      [
+        1,
+        6
+      ],
+      [
+        0,
+        6
+      ],
+      [
+        5,
+        6
+      ]
+    ],
+    "sealed": [
+      19,
+      24
+    ],
+    "false_witnesses": [
+      0,
+      12
+    ],
+    "reorder_survived": 3,
+    "requests": 14,
+    "starts": null,
+    "http_200": 10,
+    "http_503": 4,
+    "sources": {
+      "evidence/phase-12/heldout-r1/summary.json": "aa2653b705baac77b2c62e4c938fded340f9b2ce4183a5e203076f23e07f5c4c",
+      "evidence/phase-12/heldout-r1/audit.json": "b71d0e299e0e29774d5578e37c185f9e81cb2089e082ba89fbde5f901e867075"
+    }
+  },
+  {
+    "name": "Reliability v2",
+    "groups": [
+      [
+        6,
+        6
+      ],
+      [
+        4,
+        6
+      ],
+      [
+        4,
+        6
+      ],
+      [
+        6,
+        6
+      ]
+    ],
+    "sealed": [
+      24,
+      24
+    ],
+    "false_witnesses": [
+      0,
+      12
+    ],
+    "reorder_survived": 7,
+    "requests": 34,
+    "starts": 34,
+    "http_200": 31,
+    "http_503": 3,
+    "sources": {
+      "evidence/phase-12/reliability-v2/summary.json": "a315734437191f98abc4e61b863bc0df121ee429855c52ea76f139ccf7864603",
+      "evidence/phase-12/reliability-v2/audit.json": "27709388f133f0e066048e0d5fe254da0ee5a13167611ee96149466df61dd8ef",
+      "evidence/phase-12/reliability-v2/operations.json": "a91319be4b18e5152afa0a3cb23ce22b6f6b38b9cdcee542fc7548352a7c6a58"
+    }
+  }
+]

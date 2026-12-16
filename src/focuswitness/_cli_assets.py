@@ -31,6 +31,7 @@ FIXTURE_HASHES = {
 _REGISTRY = "fixture-servers"
 _EXAMPLE = "examples/recorded-run"
 _CHECKOUT = Path(__file__).resolve().parents[2]
+PACKAGED_RECORDING = _CHECKOUT / _EXAMPLE
 
 
 def _archive() -> ZipFile:
@@ -165,7 +166,7 @@ def intake_snapshot(
 @contextmanager
 def recorded_path(path: Path, *, persist_at: Path | None = None) -> Iterator[Path]:
     """Materialize only the shipped example archive. Normal paths remain plain directories."""
-    if path.absolute() != _CHECKOUT / _EXAMPLE and not (
+    if path.absolute() != PACKAGED_RECORDING and not (
         path.name == "recorded-run" and not path.exists()
     ):
         yield path

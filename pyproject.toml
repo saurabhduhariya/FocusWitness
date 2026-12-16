@@ -14,6 +14,7 @@ dependencies = [
     "openminion==0.1.26",
     "playwright==1.66.0",
     "pydantic>=2,<3",
+    "rich==15.0.0",
 ]
 
 [project.scripts]
@@ -29,7 +30,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-focuswitness = ["templates/*.tmpl", "resources/*.zip", "resources/*.lock"]
+focuswitness = ["templates/*.tmpl", "resources/*.zip", "resources/*.lock", "tui/*.json"]
 
 [tool.uv]
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

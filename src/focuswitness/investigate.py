@@ -703,6 +703,7 @@ def _worker(
     max_provider_requests: int = 12,
     benchmark: bool = False,
     request_interval_seconds: int = 0,
+    observe_progress: bool = False,
 ) -> None:
     tempfile.tempdir = workdir
     lock = threading.Lock()
@@ -725,16 +726,20 @@ def _worker(
                     "process", {"pid": pid, "started": started}
                 ),
                 observation_sink=(
-                    lambda obs: send("benchmark-observation", obs.model_dump(mode="json"))
+                    lambda obs: send(
+                        "benchmark-observation" if benchmark else "live-observation",
+                        obs.model_dump(mode="json"),
+                    )
                 )
-                if benchmark
+                if benchmark or observe_progress
                 else None,
                 selection_sink=(
                     lambda call_id, target: send(
-                        "benchmark-selection", {"call_id": call_id, "target": target}
+                        "benchmark-selection" if benchmark else "live-selection",
+                        {"call_id": call_id, "target": target},
                     )
                 )
-                if benchmark
+                if benchmark or observe_progress
                 else None,
             ) as session:
                 result = _run_attempt(
@@ -771,6 +776,7 @@ def _supervise(
     deadline: float,
     args: tuple,
     cancel_event: threading.Event | None,
+    on_progress: Callable[[str, Any], None] | None = None,
 ) -> InvestigationResult:
     context = multiprocessing.get_context("spawn")
     recv, send = context.Pipe(duplex=False)
@@ -831,6 +837,12 @@ def _supervise(
                         "benchmark-selection",
                     ):
                         run.append_event(event_type=f"exploration.{kind}", payload=data)
+                    elif kind == "live-observation" and on_progress is not None:
+                        on_progress("observation", validate_model_object(BrowserObservation, data))
+                    elif kind == "live-selection" and on_progress is not None:
+                        on_progress(
+                            "selection", validate_model_object(SemanticTarget, data["target"])
+                        )
                     elif kind == "result":
                         result = validate_model_json(
                             InvestigationResult, canonical_json_bytes(data)
@@ -883,6 +895,7 @@ def investigate(
     transport: Callable | None = None,
     max_provider_requests: int = 12,
     request_interval_seconds: int = 0,
+    on_progress: Callable[[str, Any], None] | None = None,
 ) -> InvestigationResult:
     """Explore one authorized candidate until the absolute monotonic deadline."""
     if not math.isfinite(deadline):
@@ -945,8 +958,10 @@ def investigate(
             max_provider_requests,
             benchmark,
             request_interval_seconds,
+            on_progress is not None,
         ),
         cancel_event,
+        on_progress,
     )
     if load_confirmed(case, run) != confirmed:
         raise IntegrityError("Confirmed intent changed during the attempt", stage="explore")

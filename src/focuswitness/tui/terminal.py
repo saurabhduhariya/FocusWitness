@@ -1,0 +1,253 @@
+"""Rich layout with a curses keyboard and screen driver."""
+
+from __future__ import annotations
+
+import curses
+from io import StringIO
+
+from rich.color import ColorType
+from rich.console import Console, Group
+from rich.segment import Segment
+from rich.table import Table
+from rich.text import Text
+
+from focuswitness.tui.app import THEME, Workspace
+from focuswitness.tui.views import text
+
+TITLES = {
+    "dashboard": "Dashboard",
+    "setup": "New investigation",
+    "library": "Recorded investigations",
+    "loading": "Open evidence",
+    "verify": "Verify regression test",
+    "live": "Investigation pipeline",
+    "recorded": "Recorded timeline",
+    "result": "Results",
+    "compare": "Build comparison",
+    "trace": "Keyboard and focus trace",
+    "controls": "Observed controls",
+    "evidence": "Evidence inventory",
+    "preview": "Playwright test preview",
+    "evaluation": "Evaluation dashboard",
+    "findings": "SDK engineering findings",
+    "diagnostics": "Environment diagnostics",
+    "help": "Keyboard help",
+}
+KEYS = {
+    curses.KEY_UP: "up",
+    curses.KEY_DOWN: "down",
+    curses.KEY_LEFT: "left",
+    curses.KEY_RIGHT: "right",
+    curses.KEY_PPAGE: "pageup",
+    curses.KEY_NPAGE: "pagedown",
+    curses.KEY_HOME: "home",
+    curses.KEY_END: "end",
+    curses.KEY_F1: "help",
+    curses.KEY_BACKSPACE: "backspace",
+    curses.KEY_DC: "delete",
+    curses.KEY_ENTER: "enter",
+    "\t": "tab",
+    "\n": "enter",
+    "\r": "enter",
+    "\x1b": "esc",
+    "\x03": "cancel",
+    "\x7f": "backspace",
+    "\b": "backspace",
+}
+
+
+def key_for(raw: str | int) -> str | None:
+    return KEYS.get(raw, raw if isinstance(raw, str) else None)
+
+
+def action_lines(workspace: Workspace, width: int, *, stacked: bool) -> list:
+    actions = workspace.actions()
+    items = [
+        text(
+            f"{'›' if index == workspace.selection % len(actions) else ' '} {index + 1}  {name}",
+            "selected" if index == workspace.selection % len(actions) else "",
+        )
+        for index, (name, _) in enumerate(actions)
+    ]
+    if stacked or not items:
+        return items
+    if width < 62:
+        selected = workspace.selection % len(items)
+        return [items[selected].copy().append(f"  ({selected + 1}/{len(items)})", "muted")]
+    columns = 4 if width >= 105 else 3
+    grid = Table.grid(expand=True, padding=(0, 1))
+    for _ in range(columns):
+        grid.add_column(ratio=1)
+    for index in range(0, len(items), columns):
+        grid.add_row(*items[index : index + columns])
+    return [grid]
+
+
+def frame(workspace: Workspace, width: int, height: int) -> list[list[Segment]]:
+    """Lay out viewport content while keeping the source label and keys pinned."""
+    console = Console(file=StringIO(), width=width, theme=THEME, markup=False, highlight=False)
+
+    def lines(*renderables):
+        return console.render_lines(Group(*renderables), pad=False)
+
+    if height < 10 or width < 24:
+        return lines(text("FocusWitness"), text("Enlarge terminal · Q exit"))[:height]
+
+    header = [text(f" FocusWitness   /   {TITLES[workspace.screen]}", "header")]
+    mode = workspace.next_mode if workspace.screen == "live" else workspace.mode
+    if mode:
+        header.append(text(f" {mode}", "warn.bold" if "RECORDED" in mode else "accent.bold"))
+
+    stacked = workspace.screen in ("dashboard", "setup", "library", "verify", "diagnostics")
+    body = workspace.body(width)
+    menu = action_lines(workspace, width, stacked=stacked)
+    footer = []
+    if workspace.prompt:
+        # The trusted workflow supplies the full review text and approval wording.
+        detail = []
+        if workspace.screen == "live":
+            # Put the current disclosure or intent review above supplemental case details.
+            detail = [
+                text(message)
+                for message in (
+                    *workspace.review[-2:],
+                    workspace.intake_preview,
+                    workspace.draft_preview,
+                )
+                if message
+            ]
+        body = Group(text(workspace.prompt.title, "accent.bold"), text(""), *detail)
+        value = workspace.prompt.value
+        position = workspace.prompt.cursor
+        cursor = value[position : position + 1] or " "
+        shortened = value[max(0, position - max(8, width // 3)) : position]
+        trailing = value[position + 1 : position + width // 3]
+        footer = [
+            Text.assemble(
+                ("› ", "accent"), text(shortened), text(cursor, "reverse"), text(trailing)
+            ),
+            text("Enter submit   Esc cancel   PgUp/PgDn review", "muted"),
+        ]
+    else:
+        if not stacked:
+            footer.extend(menu)
+        footer.append(
+            text("↑↓ select   Enter open   PgUp/PgDn scroll   Esc back   ? help", "muted")
+        )
+    if workspace.notice and not workspace.prompt:
+        footer.insert(0, text(workspace.notice, "warn"))
+    if workspace.job and workspace.job.cancelled.is_set() and workspace.screen == "live":
+        header.append(text(" Waiting for cleanup", "warn"))
+
+    top = lines(*header, text(""))
+    bottom = lines(text(""), *footer)
+    available = max(1, height - len(top) - len(bottom))
+    if workspace.prompt:
+        content = lines(body)
+    elif stacked and menu:
+        if workspace.screen == "dashboard" and width >= 95:
+            layout = Table.grid(expand=True, padding=(0, 2))
+            layout.add_column(ratio=5)
+            layout.add_column(ratio=4)
+            layout.add_row(body, Group(text("Navigate", "accent.bold"), text(""), *menu))
+            content = lines(layout)
+        elif workspace.screen == "dashboard" or width < 60:
+            content = lines(*menu, text(""), body)
+        else:
+            content = lines(body, text(""), *menu)
+    else:
+        content = lines(body)
+
+    upper = max(0, len(content) - available)
+    workspace.offset = min(workspace.offset, upper)
+    visible = content[workspace.offset : workspace.offset + available]
+    if upper:
+        hint = f"  {workspace.offset + 1}–{workspace.offset + len(visible)} of {len(content)}"
+        bottom[-1].extend(lines(text(hint, "muted"))[0])
+    return (top + visible + [[] for _ in range(available - len(visible))] + bottom)[:height]
+
+
+class Palette:
+    def __init__(self):
+        self.colors = 0
+        self.pairs: dict[tuple[int, int], int] = {}
+        if curses.has_colors():
+            curses.start_color()
+            try:
+                curses.use_default_colors()
+                self.colors = curses.COLORS
+            except curses.error:
+                pass
+        self.background = 234 if self.colors >= 256 else -1
+
+    def color(self, value, default: int) -> int:
+        if value is None or value.is_default:
+            return default
+        if self.colors >= 256:
+            return value.downgrade(ColorType.EIGHT_BIT).number
+        if self.colors >= 8:
+            return value.downgrade(ColorType.STANDARD).number % 8
+        return default
+
+    def attributes(self, style=None) -> int:
+        base = 0
+        if style:
+            if style.bold:
+                base |= curses.A_BOLD
+            if style.reverse:
+                base |= curses.A_REVERSE
+            if style.dim:
+                base |= curses.A_DIM
+        if not self.colors:
+            return base
+        fg = self.color(style.color if style else None, -1)
+        bg = self.color(style.bgcolor if style else None, self.background)
+        if (fg, bg) not in self.pairs:
+            pair = len(self.pairs) + 1
+            try:
+                curses.init_pair(pair, fg, bg)
+            except curses.error:
+                return base
+            self.pairs[fg, bg] = pair
+        return base | curses.color_pair(self.pairs[fg, bg])
+
+
+def run_terminal(window, workspace: Workspace) -> int:
+    curses.set_escdelay(35)
+    try:
+        curses.curs_set(0)
+    except curses.error:
+        pass
+    window.timeout(80)
+    palette = Palette()
+    window.bkgd(" ", palette.attributes())
+    workspace.diagnostics()
+    previous = None
+    while workspace.running:
+        workspace.tick()
+        height, columns = window.getmaxyx()
+        margin = int(columns >= 50)
+        rows = frame(workspace, max(1, columns - 1 - margin), height)
+        signature = (height, columns, rows)
+        if previous != signature:
+            window.erase()
+            for row, segments in enumerate(rows):
+                window.move(row, margin)
+                for segment in segments:
+                    if not segment.control and segment.text:
+                        try:
+                            window.addstr(segment.text, palette.attributes(segment.style))
+                        except curses.error:
+                            break
+            window.refresh()
+            previous = signature
+        try:
+            raw = window.get_wch()
+        except KeyboardInterrupt:
+            workspace.handle("cancel")
+        except curses.error:
+            continue
+        else:
+            if key := key_for(raw):
+                workspace.handle(key)
+    return 0

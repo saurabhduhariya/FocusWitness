@@ -82,3 +82,11 @@
 - Step 13.1 reuses the historical Groq and Gemini evidence and adds targeted offline controls under the installed pin. The signature result is an adapter compatibility finding. Step 13.2 is deferred pending evidence of a supported live failure mode. [Matrix and upstream triage](../evidence/phase-13/README.md)
 - The authorized Step 13.1 live comparison exhausted its two-request budget and verified the Gemini inline schema toggle. The runner captured ID match flags but omitted the exact experimental ID and independent whole-JSON validity. The Phase 13 exit remains NO-GO under the required-observation criterion. [Live contrast](../evidence/phase-13/README.md#bounded-live-contrast)
 - The Step 13.1 follow-up kept the wire settings and recorded independent validity and ID observations, with explicit reasons for unavailable fields. It preserved the original contrast and used only the two newly authorized requests. The Phase 13 exit is GO based on the measured outcomes and targeted offline controls. [Follow-up](../evidence/phase-13/README.md#instrumented-follow-up)
+
+## Phase 14 terminal sequencing and dependencies
+
+The operator authorized implementing the Step 14.2 terminal presentation before the Phase 15 packaging and release-candidate gates. Phase 13 exited GO under its documented historical exceptions. Phase 15 clean-install and release checks remain required.
+
+The TUI uses Rich 15.0.0, which was already present in the locked OpenMinion dependency graph, and the Python standard library terminal driver. Making Rich a direct dependency leaves the resolved package versions and the detached export lock intact. The UI invokes the existing CLI workflows and adds observation callbacks and cooperative cancellation where a terminal worker needs them. Recorded playback and dashboard reports read sealed evidence and a source-hashed report projection.
+
+Step 14.1 is deferred. The planned original synthetic Radix-inspired pair would require provenance documentation, two new independently checked builds, same-byte detached certification and browser evidence. The verified booking pair already exercises the required demonstration flow. The time for a second pair went to the terminal and release checks. Portal, model additions, external ecosystem integration, a web UI, upstream changes and broader contracts are deferred.

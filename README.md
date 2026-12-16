@@ -37,6 +37,16 @@ The setup tests and CI workflow use a disposable Chromium context and an in-memo
 
 The historical Phase 5 and Phase 6 Groq probes support automatic selection. Set `FOCUSWITNESS_PHASE5_MODEL` or `FOCUSWITNESS_PHASE6_MODEL` to `primary`, `qwen`, or `20b` to qualify one model. Enable only the suite you are running with `FOCUSWITNESS_PHASE5_LIVE=1` or `FOCUSWITNESS_PHASE6_LIVE=1` and select `-m live_model`.
 
+## Terminal workspace
+
+```fish
+uv run --no-sync focuswitness tui
+```
+
+Choose **Explore recorded investigation** for the key-free judge walkthrough. Step through the sealed booking witness, compare the two focus outcomes, inspect the generated test, or request a new offline browser replay. The dashboard checks the local environment without sending provider requests. Live investigations and local publication use the existing consent and approval prompts.
+
+The TUI uses Rich 15.0.0 from the existing dependency graph and the standard Linux terminal driver. `focuswitness tui --plain` prints the dashboard for redirected or noninteractive use. [Setup, keyboard controls, and judge walkthrough](docs/TUI.md)
+
 ## Offline CLI
 
 Create a separate venv for generated tests and select its Python. The project venv runs the host CLI.

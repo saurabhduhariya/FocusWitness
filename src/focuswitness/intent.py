@@ -8,6 +8,7 @@ import re
 import stat
 from collections.abc import Callable
 from pathlib import Path
+from threading import Event
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter, ValidationError
@@ -47,7 +48,7 @@ from focuswitness.state import (
 )
 
 if TYPE_CHECKING:
-    from focuswitness.sdk import WireRequestCapture
+    from focuswitness.sdk import SdkDiagnostic, WireRequestCapture
 
 _FIELDS = tuple(name for name in ExpectedBehavior.model_fields if name != "confirmed_at")
 _REQUIRED = ("subject", "trigger_name", "activation", "dismissal", "return_rule")
@@ -105,6 +106,8 @@ def draft(
     authorized_models: tuple[str, ...],
     wire_observer: Callable[[WireRequestCapture], None] | None = None,
     max_provider_requests: int = 6,
+    cancel_event: Event | None = None,
+    diagnostic_observer: Callable[[SdkDiagnostic], None] | None = None,
 ) -> tuple[IntentDraft, str]:
     """Run one tool-free typed turn and return the validated draft and actual model ID."""
     summary = validate_sdk_profile_file(profile)
@@ -126,6 +129,8 @@ def draft(
         live=True,
         authorized_models=authorized_models,
         wire_observer=wire_observer,
+        cancel_event=cancel_event,
+        diagnostic_observer=diagnostic_observer,
     )
     if (
         result.timed_out
@@ -227,6 +232,8 @@ def confirm(
     allow_fallback: bool = False,
     ask: Callable[[str], str] = input,
     show: Callable[[str], None] = print,
+    cancel_event: Event | None = None,
+    diagnostic_observer: Callable[[SdkDiagnostic], None] | None = None,
 ) -> ConfirmedIntent | None:
     """Obtain hosted-data consent and human confirmation, then freeze intent.json once."""
     state = run.state
@@ -280,14 +287,25 @@ def confirm(
                     )
 
                 try:
+                    options = {}
+                    if cancel_event is not None:
+                        options["cancel_event"] = cancel_event
+                    if diagnostic_observer is not None:
+                        options["diagnostic_observer"] = diagnostic_observer
                     supplied_draft, selected_model = draft(
-                        case.report, profile, authorized_models=models, wire_observer=record_wire
+                        case.report,
+                        profile,
+                        authorized_models=models,
+                        wire_observer=record_wire,
+                        **options,
                     )
                 except (SdkBoundaryError, ContractValidationError):
                     if last_status == 429:
                         raise
                     show("Hosted extraction failed. Manual entry form.")
                     supplied_draft = IntentDraft()
+            if cancel_event is not None and cancel_event.is_set():
+                raise KeyboardInterrupt
             expected = _review(supplied_draft, ask, show)
     except KeyboardInterrupt:
         run.apply_transition(
