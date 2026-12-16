@@ -57,7 +57,7 @@ env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY PYTEST_DISABLE_PLUGIN_AU
 
 ## Minimal live development qualification
 
-Authorization is pending. Both planned investigations use `dev-01`, the alternate export interpreter and sandboxed Chromium on the workspace filesystem. The case has a previously confirmed, reproducible candidate-only mismatch. The `--dev-case` option in `cli.py` selects one frozen development case so the plan has exactly two scheduled IDs. Held-out schedules still require the full held-out split.
+The operator authorized both investigations on December 16, 2026 (IST). The frozen schedule uses `dev-01`, the alternate export interpreter and sandboxed Chromium on the workspace filesystem. The case has a previously confirmed, reproducible candidate-only mismatch. The `--dev-case` option in `cli.py` selects one frozen development case so the plan has exactly two scheduled IDs. Held-out schedules still require the full held-out split.
 
 | Investigation | Request cap | Requested output and thinking ceiling | Acceptance |
 |---|---:|---:|---|
@@ -83,6 +83,22 @@ env -u GROQ_API_KEY -u OPENAI_API_KEY \
   --profile examples/gemini.json --live
 ```
 
-## Follow-up evaluation gate
+### Live qualification result
 
-Successful live development qualification is required before proposing a separately versioned reliability protocol. The six original held-out cases were exposed during the original evaluation. Reusing them would test reliability on the same known cases. Claims about generalization to unseen cases require a genuinely new frozen holdout with its oracles kept out of development and authoring. The original 24 attempts, including every failure and interruption, remain the historical results. Phase 13 stays gated.
+**Both investigations passed.** The verified schedule ran from `f506921` on workspace Btrfs using the billing-disabled Gemini project. It reconciled two scheduled and two terminal attempts with zero unrun, and the CLI exited 0. Both arms selected the requested control and independently verified the candidate-only focus mismatch. Each detached candidate failed three times at the final assertion and each reference passed three times. Both arms generated the same test SHA-256 `d02c3b35291b7d6b435057792642f8cf7a722e9665f98e15d6caef2a4bc4b65e` and certified its unchanged bytes on the reordered pair. B's provider request was tool-free. C completed `describe_controls` and `try_path`. [Summary](dev-live-v1/summary.md)
+
+| Arm | Started requests | HTTP 200 | Input tokens | Output tokens | Thinking tokens | Authoring | End-to-end |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| B | 1 | 1 | 2,682 | 55 | 0 | 12.400 s | 55.588 s |
+| C | 5 | 5 | 14,253 | 403 | 0 | 72.766 s | 114.137 s |
+| Total | 6 | 6 | 16,935 | 458 | 0 | | |
+
+The full ledger spans 185.739 seconds, with 16.005 seconds between the B terminal row and C claim. C's four recorded request-start gaps were 16.012, 16.011, 16.014 and 16.010 seconds. The requests used 17,393 total tokens. Every request start has an HTTP receipt with token usage. There were zero timeouts, HTTP 429s, HTTP 503s or seal failures in this qualification. These are development results for one known case with one attempt per arm. [Ledger](dev-live-v1/attempts.jsonl)
+
+The credential and provider-signature scan passed for all archived bytes. The run archive contains 54 files from two scheduled and two linked reorder runs. Fresh extraction and the key-free `evaluate --summarize` command reproduced both summaries byte for byte. The archive SHA-256 is `0976999cf9b6fa8e65df968df983b60e5b5bbc190ecc5693af14e2b0ced8e3b3`. The original held-out archive, ledger, schedule, cases and fixtures verified byte for byte against `24bd261`. [Frozen qualification protocol](dev-live-v1/protocol.json) · [Run archive](dev-live-v1/runs.zip)
+
+## Follow-up evaluation proposal
+
+Proposed Phase 12 reliability v2 would use the six previously exposed cases as a fixed comparison set. Before requesting a separate run authorization, freeze the recovery source, case and profile digests, arm definitions, environment, a new seed, attempt IDs and stop rules in a new output directory. Use all three arms, original and reordered deterministic layouts, one repetition per model arm and 24 attempts. Keep the 54-request ceiling, 16-second pacing and 180-second investigation deadline. Score seal completeness, request accounting and failure categories alongside the original outcome metrics. Keep the original 24-attempt ledger as the historical record and avoid tuning against the exposed oracles.
+
+This proposed repeat would measure reliability on known inputs. Claims about generalization require a genuinely new frozen holdout with its oracles kept out of development and authoring. The development qualification permits proposing the follow-up. Phase 13 remains NO-GO.
