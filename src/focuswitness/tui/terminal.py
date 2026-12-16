@@ -14,7 +14,7 @@ from rich.text import Text
 from focuswitness.tui.app import THEME, Workspace
 from focuswitness.tui.views import text
 
-DASHBOARD_DESCRIPTION = "Verify keyboard focus regressions with Playwright."
+DASHBOARD_DESCRIPTION = "Investigate keyboard accessibility bugs. Generate independently verified regression tests."
 TITLES = {
     "setup": "New investigation",
     "library": "Investigations & evidence",

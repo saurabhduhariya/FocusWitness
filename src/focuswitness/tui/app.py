@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from rich import box
 from rich.console import Console, Group
 from rich.panel import Panel
+from rich.text import Text
 from rich.theme import Theme
 
 from focuswitness._cli_assets import DEV, PACKAGED_RECORDING, recorded_path
@@ -41,6 +42,7 @@ THEME = Theme(
         "bad": "color(203)",
         "muted": "color(249)",
         "border": "color(242)",
+        "panel.heading": "bold color(255)",
         "brand": "bold color(234) on color(81)",
         "header": "bold color(255) on color(236)",
         "selected": "bold color(231) on color(24)",
@@ -681,12 +683,14 @@ class Workspace:
         model = profile.get("model") or UNKNOWN
         sdk = package.get("version") or installed_sdk()
         status_style = "good.bold" if self.diagnostics_status == "Ready" else "warn.bold"
+        readiness = text("Workspace readiness", "panel.heading")
+        quick_start = text("Quick start", "panel.heading")
         if compact:
             return Group(
-                label("Workspace readiness", self.diagnostics_status, status_style),
+                Text.assemble(readiness, "  ", text(self.diagnostics_status, status_style)),
                 label("Profile", f"{provider} · {model}"),
                 label("OpenMinion", sdk),
-                label("Quick start", "4 · Open the verified recording offline"),
+                Text.assemble(quick_start, "  4 · Open the verified recording offline"),
             )
         return Group(
             Panel(
@@ -696,7 +700,7 @@ class Workspace:
                     label("Model", model),
                     label("OpenMinion", sdk),
                 ),
-                title="Workspace readiness",
+                title=readiness,
                 title_align="left",
                 box=box.ROUNDED,
                 border_style="border",
@@ -707,7 +711,7 @@ class Workspace:
                     text("Explore the bundled booking witness.", "bold"),
                     text("Choose 4 to inspect the recorded verdict and test offline.", "muted"),
                 ),
-                title="Quick start",
+                title=quick_start,
                 title_align="left",
                 box=box.ROUNDED,
                 border_style="border",
