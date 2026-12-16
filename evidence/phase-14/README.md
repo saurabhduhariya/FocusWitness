@@ -112,3 +112,29 @@ unset GEMINI_API_KEY GROQ_API_KEY OPENAI_API_KEY
 The first focused pass identified wrapped trace rows and display assertions that still expected the older dialog and timestamp labels. The trace columns were tightened and the assertions were corrected. The combined key-free TUI, evidence and CLI run passed 48 checks with seven deselected in 4.84 s. The sandboxed Chromium TUI and CLI selection passed six checks with 28 deselected in 54.13 s. A final pass over the adjusted terminal labels and telemetry summary passed 25 TUI checks with two browser tests deselected in 3.92 s. All three commands exited 0, as did Ruff lint, formatting and Git whitespace checks. The original full Phase 14 suite remains recorded above. The updated presentation used the existing Rich dependency and sent zero hosted requests. Phase 15 packaging and the next comprehensive checkpoint are pending.
 
 **Step 14.2 remains verified. GO for Phase 15 entry.** The operator authorized a presentation-only follow-up. The Phase 15 release checkpoint and packaging remain pending. The saved-run limits and trace-matching rules are presentation choices. Unmatched trace events stay visible, and the timestamp view preserves each original event sequence.
+
+## New investigation wizard
+
+This follow-up started from `8214fe2`. Rich and curses render descriptive sources, wrapped input next to its question, a hosted-disclosure decision, and a human-readable intent table. The existing CLI intent loop receives the same affirmative, negative, and JSON correction inputs through presentation callbacks. Its validation, consent persistence, and exploration gate still govern the workflow. Guided fields cover the canonical subject contexts, dismissals and focus destinations. Advanced edits submit changed fields only. Back navigation retains entered inputs and closes a pending run using the existing cancellation workflow.
+
+### Actual terminal inspection
+
+I drove the installed TUI in a real pseudo-terminal at 80×24 and 120×36. The recorded checks covered the source menu, wrapped complaint, F2 booking shortcut, optional reference prompt, backward input navigation, valid and invalid case paths, hosted disclosure, structured intent, individual field editing, and advanced JSON. Both inspected review flows used supplied drafts. I authorized the disclosure to open those review screens and cancelled before exploration. Zero hosted inference requests occurred.
+
+- [Source selection at 80×24](screens/setup-source-80.png) · [Wrapped complaint at 80×24](screens/setup-complaint-80.png)
+- [Hosted disclosure at 80×24](screens/setup-disclosure-80.png) · [Expected behavior at 80×24](screens/setup-intent-80.png)
+- [Invalid case path at 120×36](screens/setup-case-error-120.png) · [Advanced JSON at 120×36](screens/setup-advanced-120.png)
+
+### Focused regression checks
+
+```bash
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
+export FOCUSWITNESS_EXPORT_PYTHON="$PWD/.venv-export/bin/python"
+export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+unset GEMINI_API_KEY GROQ_API_KEY OPENAI_API_KEY
+.venv/bin/python -m pytest -q tests/tui tests/e2e/test_cli_author.py tests/integration/test_security.py tests/unit/test_intent.py -m 'not browser and not live_model' --tb=short --show-capture=no
+```
+
+The first combined run passed 52 checks and hit eight loopback socket permission failures in the workspace sandbox. The approved key-free retry passed **60 checks**, with four deselected, in 10.59 s. The standalone final-layout run passed **28 TUI checks**, with two browser tests deselected, in 4.11 s. The pseudo-terminal driver exited 0. Tests covered default denial, explicit consent, a simulated drafting failure, invalid corrections, advanced edits, and the immutable confirmation record. The comprehensive checkpoint and packaging remain pending for Phase 15.
+
+After the help-navigation adjustment, the four focused wizard checks passed in 0.74 s. Step 14.2 remains verified. Phase 15 is ready to start when authorized.

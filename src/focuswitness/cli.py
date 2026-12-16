@@ -458,7 +458,7 @@ def _author(session: _Session) -> CommandResult:
     from focuswitness.config import DEFAULT_CAPS, load_case_intake, validate_sdk_profile_file
     from focuswitness.contracts import CaseSpec, canonical_json_bytes
     from focuswitness.evidence import create_run, finalize
-    from focuswitness.intent import confirm, preview
+    from focuswitness.intent import confirm
     from focuswitness.investigate import investigate
     from focuswitness.replay import ValidatedReplay
     from focuswitness.state import TERMINAL_INVESTIGATION_STATES
@@ -542,8 +542,12 @@ def _author(session: _Session) -> CommandResult:
                 options["diagnostic_observer"] = lambda item: session.on_progress(
                     "intent-diagnostic", item
                 )
-                if supplied_draft is not None:
-                    session.on_progress("draft-preview", preview(supplied_draft))
+                options["on_disclosure"] = lambda *details: session.on_progress(
+                    "disclosure", (*details, args.max_provider_requests)
+                )
+                options["on_review"] = lambda *details: session.on_progress(
+                    "intent-review", details
+                )
             intent = confirm(
                 case,
                 profile,

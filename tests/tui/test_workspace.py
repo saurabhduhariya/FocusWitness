@@ -43,11 +43,17 @@ def rendered(app, width=78, height=24):
     return "\n".join(rows)
 
 
-def wait(app, *, prompt=False):
+def wait(app, *, prompt=False, step=None):
     limit = time.monotonic() + 6
     while time.monotonic() < limit:
         app.tick()
-        ready = app.prompt is not None if prompt else app.job is None
+        ready = (
+            app.prompt is not None
+            if prompt
+            else app.setup_step == step
+            if step
+            else app.job is None
+        )
         if ready:
             return
         time.sleep(0.01)
@@ -265,15 +271,22 @@ def test_unsealed_and_corrupt_bundles_do_not_offer_export(workspace, tmp_path):
 
 def test_live_cancellation_seals_and_reaps_worker_without_provider(workspace):
     workspace.demo_live()
-    wait(workspace, prompt=True)
-    assert "Authorize these hosted disclosures" in rendered(workspace)
-    assert "Drafting sends the report" in rendered(workspace)
+    wait(workspace, step="consent")
+    assert "Authorize hosted disclosure" in rendered(workspace)
+    assert "Supplied draft" in rendered(workspace)
+    workspace.handle("?")
+    workspace.handle("esc")
+    assert "Authorize hosted disclosure" in rendered(workspace)
+    workspace.handle("3")
     assert "fixture:dev/candidate" in rendered(workspace)
+    workspace.handle("esc")
     job = workspace.job
     workspace.handle("esc")
     wait(workspace)
     assert not job.thread.is_alive()
-    assert "CANCELLED" in rendered(workspace) and workspace.view.status == "CANCELLED"
+    workspace.load(str(workspace.run_dir))
+    wait(workspace)
+    assert workspace.view.status == "CANCELLED"
     assert all(not event.event_type.endswith(".wire") for event in workspace.view.bundle.events)
 
 
@@ -489,3 +502,141 @@ def test_offline_progress_tracks_local_work_without_provider_metrics(workspace):
     assert "Certified" not in visible
     workspace.next_mode = "LIVE"
     assert "Request starts" in rendered(workspace)
+
+
+def begin_setup(workspace):
+    workspace.handle("1")
+    assert workspace.screen == "setup"
+    assert "Choose a source" in rendered(workspace)
+
+
+def replace_input(workspace, value):
+    workspace.prompt.value = value
+    workspace.prompt.cursor = len(value)
+    workspace.handle("enter")
+
+
+def test_setup_inputs_wrap_use_example_and_keep_values_on_back(workspace):
+    begin_setup(workspace)
+    assert "Try the booking example" in rendered(workspace)
+    assert "Uses the bundled builds" in rendered(workspace)
+    workspace.handle("3")
+    assert workspace.prompt.title == "Accessibility complaint"
+    workspace.handle("example")
+    assert workspace.prompt.value == read_run(DEMO).case().report
+    assert "Accessibility complaint" in rendered(workspace)
+    long_report = "When I dismiss the booking editor, focus returns to the wrong button. " * 5
+    for char in long_report:
+        workspace.handle(char)
+    assert "wrong button" in rendered(workspace)
+    workspace.handle("enter")
+    assert workspace.prompt.title == "Candidate build"
+    enter(workspace, "./fixtures/dev/candidate")
+    assert "optional" in workspace.prompt.title
+    workspace.handle("esc")
+    assert workspace.prompt.value == "./fixtures/dev/candidate"
+    workspace.handle("esc")
+    assert workspace.prompt.value.endswith(long_report)
+    workspace.handle("esc")
+    assert workspace.prompt is None and workspace.screen == "setup"
+
+
+def test_case_validation_and_consent_without_provider(workspace, tmp_path, monkeypatch):
+    from focuswitness import intent, investigate
+
+    calls = []
+
+    def fake_draft(*args, **options):
+        calls.append("draft")
+        raise intent.SdkBoundaryError("Offline test stops hosted drafting")
+
+    def forbidden_exploration(*args, **options):
+        pytest.fail("Exploration must not run before human confirmation")
+
+    monkeypatch.setattr(intent, "draft", fake_draft)
+    monkeypatch.setattr(investigate, "investigate", forbidden_exploration)
+    begin_setup(workspace)
+    workspace.handle("2")
+    enter(workspace, str(tmp_path / "missing.json"))
+    assert "Error" in rendered(workspace) and workspace.prompt is not None
+    case = json.loads(Path("examples/booking.json").read_text())
+    case["draft"] = None
+    valid = tmp_path / "case.json"
+    valid.write_text(json.dumps(case))
+    replace_input(workspace, str(valid))
+    wait(workspace, step="consent")
+    assert "Needed" in rendered(workspace) and calls == []
+    workspace.handle("enter")
+    wait(workspace)
+    assert calls == []
+    assert workspace.view.bundle.result.state.last_reason == "user-denied"
+
+    workspace.handle("esc")
+    begin_setup(workspace)
+    workspace.handle("2")
+    enter(workspace, str(valid))
+    wait(workspace, step="consent")
+    workspace.handle("esc")
+    wait(workspace)
+    assert workspace.prompt.value == str(valid) and calls == []
+    workspace.handle("enter")
+    wait(workspace, step="consent")
+    workspace.handle("2")
+    wait(workspace, step="review")
+    assert calls == ["draft"]
+    assert "Hosted drafting failed" in rendered(workspace)
+    workspace.handle("4")
+    wait(workspace)
+
+
+def test_intent_review_edits_fields_and_advanced_json(workspace, monkeypatch):
+    from focuswitness import intent
+
+    def forbidden(*args, **options):
+        pytest.fail("Bundled draft must skip provider drafting")
+
+    monkeypatch.setattr(intent, "draft", forbidden)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    begin_setup(workspace)
+    workspace.handle("1")
+    wait(workspace, step="consent")
+    assert "OpenMinion 0.1.26" in rendered(workspace)
+    workspace.handle("2")
+    wait(workspace, step="review")
+    visible = rendered(workspace)
+    assert "Expected final focus" in visible and "Reported incorrect focus" in visible
+    assert "Delta" in visible and "Alpha" in visible and '"anchor"' not in visible
+    workspace.handle("1")
+    workspace.handle("3")
+    replace_input(workspace, "Wrong key")
+    wait(workspace, step="review")
+    assert "Correction error" in rendered(workspace)
+    workspace.handle("1")
+    workspace.handle("1")
+    replace_input(workspace, "group_name")
+    replace_input(workspace, "Delta")
+    wait(workspace, step="review")
+    assert "Delta (group name)" in rendered(workspace)
+
+    workspace.handle("3")
+    original = json.loads(workspace.prompt.value)
+    replace_input(workspace, "{")
+    assert "Error" in rendered(workspace)
+    original.update(
+        dismissal="escape",
+        dismiss_name=None,
+        return_rule="invoker_or_alternative",
+        alternative={
+            "role": "button",
+            "name": "Bookings",
+            "anchor": {"kind": "dialog_name", "name": "Booking tools"},
+        },
+    )
+    replace_input(workspace, json.dumps(original))
+    wait(workspace, step="review")
+    assert "Bookings" in rendered(workspace)
+    workspace.handle("2")
+    wait(workspace)
+    assert workspace.view.intent.expected.dismissal == "escape"
+    assert workspace.view.intent.expected.alternative.anchor.kind == "dialog_name"
+    assert all(not event.event_type.endswith(".wire") for event in workspace.view.bundle.events)

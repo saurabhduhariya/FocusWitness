@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import curses
+import json
 import sys
 import time
 from collections.abc import Callable
@@ -14,7 +15,7 @@ from queue import Empty, SimpleQueue
 from threading import Event, Thread
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from rich import box
 from rich.console import Console, Group
 from rich.panel import Panel
@@ -22,13 +23,33 @@ from rich.text import Text
 from rich.theme import Theme
 
 from focuswitness._cli_assets import DEV, PACKAGED_RECORDING, recorded_path
-from focuswitness.cli import CommandResult, _execute, _path, _Session, build_parser
-from focuswitness.config import DEFAULT_CAPS
-from focuswitness.contracts import IntentDraft
+from focuswitness.cli import CommandResult, _execute, _path, _read, _Session, build_parser
+from focuswitness.config import DEFAULT_CAPS, assert_no_secrets, load_case_intake
+from focuswitness.contracts import (
+    IntakeBuildInput,
+    IntentDraft,
+    RelativeAssetPath,
+    ReportText,
+    parse_strict_json,
+)
 from focuswitness.errors import FocusWitnessError
 from focuswitness.evidence import load_events, verify_manifest
+from focuswitness.intent import (
+    DISCLOSURE_QUESTION,
+    DRAFT_REQUEST_LIMIT,
+    DRAFT_TIMEOUT_SECONDS,
+    REVIEW_QUESTION,
+)
 from focuswitness.tui.library import SavedRun, discover
 from focuswitness.tui.reports import evaluation, findings
+from focuswitness.tui.setup import (
+    FIELD_NAMES,
+    SOURCE_HINTS,
+    InputField,
+    intent_inputs,
+    intent_patch,
+    intent_review,
+)
 from focuswitness.tui.views import UNKNOWN, Progress, RunView, label, target, text
 
 THEME = Theme(
@@ -63,6 +84,11 @@ class Prompt:
     submit: Callable[[str], None]
     value: str = ""
     cursor: int = 0
+    hint: str = ""
+    step: str = ""
+    error: str = ""
+    previous: Callable[[], None] | None = None
+    example: Callable[[], str] | None = None
 
 
 class JobSession(_Session):
@@ -142,9 +168,13 @@ class Workspace:
         self.next_mode = ""
         self.recorded_index = 0
         self.play_at: float | None = None
-        self.review: list[str] = []
+        self.draft_failed = False
         self.intake_preview = ""
-        self.draft_preview = ""
+        self.setup_step = ""
+        self.disclosure: tuple | None = None
+        self.intent_details: tuple[IntentDraft, tuple[str, ...], str] | None = None
+        self.resume_inputs: Callable[[], None] | None = None
+        self.return_to_inputs = False
         self.notice = ""
         self.failure: CommandResult | None = None
         self.components: dict[str, dict] = {}
@@ -160,6 +190,8 @@ class Workspace:
         self.history.append((self.screen, self.selection, self.offset))
         self.screen, self.selection, self.offset = screen, 0, 0
         self.play_at = None
+        if screen == "setup":
+            self.notice = ""
 
     def dashboard(self) -> None:
         self.screen, self.selection, self.offset = "dashboard", 0, 0
@@ -170,13 +202,25 @@ class Workspace:
     def back(self) -> None:
         self.play_at = None
         if self.prompt:
-            self.prompt = None
+            prompt, self.prompt = self.prompt, None
             self.offset = 0
-            if self.job:
+            if prompt.previous:
+                prompt.previous()
+            elif self.job:
                 self.cancel()
             return
         if self.screen in ("help", "controls") and self.history:
             self.screen, self.selection, self.offset = self.history.pop()
+            return
+        if self.setup_step == "fields" and self.job:
+            self.setup_step, self.selection, self.offset = "review", 0, 0
+            return
+        if self.setup_step == "disclosure-details" and self.job:
+            self.setup_step, self.selection, self.offset = "consent", 0, 0
+            return
+        if self.setup_step in ("consent", "review") and self.job:
+            self.return_to_inputs = True
+            self.cancel()
             return
         if self.job:
             self.cancel()
@@ -208,6 +252,165 @@ class Workspace:
     def ask(self, title: str, submit: Callable[[str], None]) -> None:
         self.prompt = Prompt(title, submit)
         self.offset = 0
+
+    def setup_inputs(
+        self,
+        fields: tuple[InputField, ...],
+        submit: Callable,
+        *,
+        validate: Callable[[int, str], None] | None = None,
+        example: Callable[[], str] | None = None,
+    ) -> None:
+        values = [item.value for item in fields]
+
+        def show(index: int) -> None:
+            item = fields[index]
+            chapter = "4 / 5  Edit expected behavior" if self.job else "2 / 5  Authorize inputs"
+            heading = f"{chapter} · {index + 1}/{len(fields)}"
+
+            def previous() -> None:
+                values[index] = prompt.value
+                if index > 0:
+                    show(index - 1)
+
+            def advance(value: str) -> None:
+                values[index] = value
+                if validate:
+                    validate(index, value)
+                if index + 1 < len(fields):
+                    show(index + 1)
+                else:
+                    if self.job is None:
+                        self.resume_inputs = lambda: show(index)
+                    submit(*values)
+
+            prompt = Prompt(
+                item.title,
+                advance,
+                values[index],
+                len(values[index]),
+                item.hint,
+                heading,
+                previous=previous,
+                example=example if index == 0 else None,
+            )
+            self.prompt, self.offset = prompt, 0
+
+        show(0)
+
+    def case_inputs(self) -> None:
+        hint = "Open a reviewed JSON case with a complaint, build locations, and optional intent draft."
+        if Path("examples/booking.json").is_file():
+            hint += " Example: examples/booking.json."
+
+        def validate(_index: int, value: str) -> None:
+            try:
+                load_case_intake(_read(_path(value)))
+            except (FocusWitnessError, argparse.ArgumentTypeError) as exc:
+                raise ValueError("Enter the path to an existing, valid case JSON file.") from exc
+
+        self.setup_inputs(
+            (InputField("Case file path", hint),),
+            lambda path: self.live("author", [str(_path(path))]),
+            validate=validate,
+        )
+
+    def application_inputs(self) -> None:
+        def validate(index: int, value: str) -> None:
+            assert_no_secrets(value, context="investigation input")
+            if index == 0:
+                TypeAdapter(ReportText).validate_python(value, strict=True)
+            elif index in (1, 2) and (value or index == 1):
+                key = "url" if value.startswith("http://") else "root"
+                IntakeBuildInput.model_validate({key: value}, strict=True)
+            elif index == 3 and value:
+                TypeAdapter(RelativeAssetPath).validate_python(value, strict=True)
+
+        def example() -> str:
+            case = read_run(DEMO).case()
+            assert case is not None
+            return case.report
+
+        self.setup_inputs(
+            (
+                InputField(
+                    "Accessibility complaint",
+                    "Describe the keys you press, what happens, and where focus should return. F2 inserts the bundled booking complaint for editing.",
+                ),
+                InputField(
+                    "Candidate build",
+                    f"Required. Enter a reviewed static directory under {self.options.project_root}, such as ./dist, or a registered local build URL.",
+                ),
+                InputField(
+                    "Reference build (optional)",
+                    "Enter a reviewed baseline build for comparison. Leave blank for a candidate-only investigation.",
+                ),
+                InputField(
+                    "Entry document (optional)",
+                    "Use a document path relative to the build root, such as booking/index.html. Leave blank for index.html.",
+                ),
+            ),
+            self.inline,
+            validate=validate,
+            example=example,
+        )
+
+    def reply_to_setup(self, reply: str) -> None:
+        if self.job is None or self.job.cancelled.is_set():
+            return
+        if self.setup_step == "consent":
+            self.setup_step = (
+                "drafting" if reply == "yes" and self.disclosure and self.disclosure[3] else ""
+            )
+        else:
+            self.setup_step = ""
+        self.prompt, self.offset = None, 0
+        self.job.replies.put(reply)
+
+    def edit_intent_field(self, field: str) -> None:
+        assert self.intent_details is not None
+        draft = self.intent_details[0]
+        self.setup_inputs(
+            intent_inputs(field, draft),
+            lambda *values: self.reply_to_setup(json.dumps(intent_patch(field, values))),
+        )
+
+    def advanced_intent(self) -> None:
+        assert self.intent_details is not None
+        draft = self.intent_details[0]
+        original = {
+            name: value
+            for name, value in draft.model_dump(mode="json").items()
+            if name in FIELD_NAMES
+        }
+
+        def submit(value: str) -> None:
+            try:
+                document = parse_strict_json(value)
+            except FocusWitnessError as exc:
+                raise ValueError(
+                    "Enter a valid JSON object. Use null to clear an optional field."
+                ) from exc
+            if not isinstance(document, dict):
+                raise ValueError("Enter a JSON object of intent fields.")
+            changes = {
+                name: value
+                for name, value in document.items()
+                if name not in original or original[name] != value
+            }
+            if changes:
+                self.reply_to_setup(json.dumps(changes))
+
+        self.setup_inputs(
+            (
+                InputField(
+                    "Advanced intent JSON",
+                    "Edit the displayed fields. Use null to clear an optional field. Only changed fields are submitted.",
+                    json.dumps(original, ensure_ascii=False),
+                ),
+            ),
+            submit,
+        )
 
     def fields(self, prompts: tuple[str, ...], submit: Callable[..., None], values=()) -> None:
         if not prompts:
@@ -283,6 +486,16 @@ class Workspace:
         if self.start("load", lambda _: read_run(chosen)):
             self.navigate("loading")
 
+    def start_booking(self) -> None:
+        self.resume_inputs = None
+        self.demo_live()
+
+    def open_disclosure_details(self) -> None:
+        self.setup_step, self.selection, self.offset = "disclosure-details", 0, 0
+
+    def open_intent_fields(self) -> None:
+        self.setup_step, self.selection, self.offset = "fields", 0, 0
+
     def demo_live(self) -> None:
         demo = read_run(DEMO)
         case = demo.case()
@@ -306,7 +519,7 @@ class Workspace:
             [*self.provider_flags, "--project-root", str(self.options.project_root), *flags],
             draft=draft,
         ):
-            self.begin_progress("LIVE INVESTIGATION · HOSTED CONSENT REQUIRED")
+            self.begin_progress("LIVE INVESTIGATION")
 
     def inline(self, report: str, candidate: str, reference: str, entry: str) -> None:
         flags = [
@@ -320,9 +533,13 @@ class Workspace:
 
     def begin_progress(self, mode: str) -> None:
         self.next_mode = mode
-        self.run_dir, self.event_count, self.progress, self.review = None, 0, Progress(), []
+        self.run_dir, self.event_count, self.progress = None, 0, Progress()
+        self.draft_failed = False
         self.last_poll = 0.0
-        self.intake_preview = self.draft_preview = ""
+        self.intake_preview = ""
+        self.setup_step = ""
+        self.disclosure = self.intent_details = None
+        self.return_to_inputs = False
         self.navigate("live")
 
     def replay(
@@ -349,7 +566,6 @@ class Workspace:
         flags = [str(self.view.source), "--to", str(_path(destination))]
         if self.view.status == "OBSERVED_MISMATCH":
             flags.append("--provisional")
-        self.review.clear()
         self.cli("export", flags)
 
     def collect_events(self, now: float) -> None:
@@ -392,11 +608,14 @@ class Workspace:
                     self.run_dir = value
                     self.collect_events(now)
                 elif kind == "prompt" and not self.job.cancelled.is_set():
-                    self.ask(value, self.job.replies.put)
+                    if value in (DISCLOSURE_QUESTION, REVIEW_QUESTION):
+                        self.setup_step = "consent" if value == DISCLOSURE_QUESTION else "review"
+                        self.selection, self.offset = 0, 0
+                    else:
+                        self.ask(value, self.job.replies.put)
                 elif kind == "message":
-                    if not self.prompt:
-                        self.review.append(value)
-                        self.review = self.review[-4:]
+                    if value.startswith("Hosted extraction failed."):
+                        self.draft_failed = True
                 elif kind == "intake":
                     case, intake = value
                     candidate = intake.candidate.root or intake.candidate.url
@@ -409,8 +628,10 @@ class Workspace:
                         f"Complaint  {case.report}\nCandidate  {candidate} · {case.candidate.entry}\n"
                         f"Reference  {reference}"
                     )
-                elif kind == "draft-preview":
-                    self.draft_preview = value
+                elif kind == "disclosure":
+                    self.disclosure = value
+                elif kind == "intent-review":
+                    self.intent_details = value
                 elif kind == "observation":
                     self.progress.observation(value)
                 elif kind == "selection":
@@ -462,9 +683,28 @@ class Workspace:
 
         result, view = value if isinstance(value, tuple) else (value, None)
         self.prompt = None
+        self.setup_step = ""
         self.notice = f"{result.status} · {result.reason}"
+        if self.return_to_inputs:
+            self.return_to_inputs = False
+            if result.code == 130:
+                self.screen, self.selection, self.offset = self.history.pop()
+                self.notice = ""
+                if self.resume_inputs:
+                    self.resume_inputs()
+                return
+        if (
+            command in ("author", "investigate")
+            and self.resume_inputs
+            and not view
+            and result.code == 2
+        ):
+            self.screen, self.selection, self.offset = self.history.pop()
+            self.resume_inputs()
+            assert self.prompt is not None
+            self.prompt.error = f"Input authorization failed ({result.reason}). Review the case and build locations."
+            return
         if command == "export":
-            self.review.clear()
             if destination := result.paths.get("destination"):
                 self.notice += f" · {destination}"
             return
@@ -515,27 +755,29 @@ class Workspace:
             ]
         if self.screen == "setup":
             return [
-                ("Bundled booking fixture", self.demo_live),
-                (
-                    "Existing authorized case file",
-                    lambda: self.ask(
-                        "Path to the reviewed case JSON",
-                        lambda path: self.live("author", [str(_path(path))]),
-                    ),
-                ),
-                (
-                    "Local candidate / reference",
-                    lambda: self.fields(
-                        (
-                            "Accessibility complaint",
-                            f"Candidate static directory under {self.options.project_root}",
-                            "Reference static directory (optional)",
-                            "Entry page (Enter uses index.html)",
-                        ),
-                        self.inline,
-                    ),
-                ),
+                ("Try the booking example", self.start_booking),
+                ("Open an existing case", self.case_inputs),
+                ("Investigate your own application", self.application_inputs),
             ]
+        if self.screen == "live":
+            if self.setup_step == "consent":
+                return [
+                    ("Decline hosted requests", lambda: self.reply_to_setup("no")),
+                    ("Authorize hosted requests", lambda: self.reply_to_setup("yes")),
+                    ("Inspect case details", self.open_disclosure_details),
+                ]
+            if self.setup_step == "review":
+                return [
+                    ("Edit individual fields", self.open_intent_fields),
+                    ("Confirm expected behavior", lambda: self.reply_to_setup("yes")),
+                    ("View or edit advanced JSON", self.advanced_intent),
+                    ("Cancel investigation", lambda: self.reply_to_setup("no")),
+                ]
+            if self.setup_step == "fields":
+                return [
+                    (title, lambda field=field: self.edit_intent_field(field))
+                    for field, title in FIELD_NAMES.items()
+                ]
         if self.screen == "library":
             return [
                 ("Bundled verified witness", lambda: self.load(str(DEMO))),
@@ -648,7 +890,25 @@ class Workspace:
             if key == "enter":
                 self.prompt = None
                 self.offset = 0
-                prompt.submit(value)
+                try:
+                    prompt.submit(value)
+                except (ValueError, argparse.ArgumentTypeError, FocusWitnessError) as exc:
+                    if not prompt.step:
+                        raise
+                    self.prompt = prompt
+                    if isinstance(exc, ValidationError):
+                        prompt.error = exc.errors(
+                            include_url=False, include_context=False, include_input=False
+                        )[0]["msg"]
+                    elif isinstance(exc, FocusWitnessError):
+                        prompt.error = (
+                            f"Invalid input ({exc.failure.code}). Check the format above."
+                        )
+                    else:
+                        prompt.error = str(exc)
+            elif key == "example" and prompt.example:
+                prompt.value = prompt.example()
+                prompt.cursor = len(prompt.value)
             elif key == "backspace" and position:
                 prompt.value = value[: position - 1] + value[position:]
                 prompt.cursor -= 1
@@ -764,18 +1024,82 @@ class Workspace:
     def body(self, width: int):
         view = self.view
         if self.screen == "setup":
-            profile = self.components.get("profile", {})
-            caps = DEFAULT_CAPS
             return Group(
-                text("Review the case and authorize hosted disclosure before inference."),
-                label("Model", profile.get("model") or UNKNOWN),
-                label("Request limits", "Up to 6 for optional report drafting · 8 for exploration"),
-                label(
-                    "Exploration",
-                    f"{caps.total_investigation_timeout_s}s · {caps.max_tool_calls} tool calls · {caps.max_cumulative_physical_keys} physical keys",
+                text("1 / 5  Choose a source", "accent.bold"),
+                text(SOURCE_HINTS[self.selection]),
+                text(
+                    "Next: authorize inputs → hosted consent → confirm behavior → explore.", "muted"
                 ),
-                label("Build scope", self.options.project_root),
             )
+        if self.screen == "live":
+            if self.setup_step == "consent" and self.disclosure:
+                provider, models, categories, drafting, budget = self.disclosure
+                caps = DEFAULT_CAPS
+                return Group(
+                    text("3 / 5  Authorize hosted disclosure", "accent.bold"),
+                    label("Provider / model", f"{provider} · {', '.join(models)}"),
+                    label("SDK", f"OpenMinion {installed_sdk()}"),
+                    label(
+                        "Sent during exploration",
+                        ", ".join(
+                            {"report": "complaint", "expected": "confirmed expectation"}.get(
+                                item, item
+                            )
+                            for item in categories
+                        ),
+                    ),
+                    label(
+                        "Stays local",
+                        "Build files, credentials, and evidence. The provider cannot inspect the reference build.",
+                    ),
+                    label(
+                        "Intent drafting",
+                        "Needed · sends the complaint only"
+                        if drafting
+                        else "Supplied draft · no drafting request",
+                    ),
+                    label(
+                        "Request limits",
+                        f"{DRAFT_REQUEST_LIMIT if drafting else 0} drafting · {budget} exploration",
+                    ),
+                    label(
+                        "Time and actions",
+                        (f"{DRAFT_TIMEOUT_SECONDS}s drafting · " if drafting else "")
+                        + f"{caps.total_investigation_timeout_s}s exploration · "
+                        f"{caps.max_tool_calls} tools · {caps.max_try_path_calls} paths · "
+                        f"{caps.max_cumulative_physical_keys} keys",
+                    ),
+                    text("Requests require explicit authorization. Esc goes back.", "warn"),
+                )
+            if self.setup_step == "drafting":
+                return text(
+                    "3 / 5  Drafting expected behavior with the authorized provider…", "accent.bold"
+                )
+            if self.setup_step == "disclosure-details":
+                return Group(
+                    text("3 / 5  Case details", "accent.bold"),
+                    text(self.intake_preview),
+                    label(
+                        "Disclosure fields",
+                        ", ".join(self.disclosure[2]) if self.disclosure else UNKNOWN,
+                    ),
+                    text(
+                        "Esc returns to hosted disclosure. This screen does not authorize requests.",
+                        "muted",
+                    ),
+                )
+            if self.setup_step == "review" and self.intent_details:
+                review = intent_review(*self.intent_details)
+                if self.draft_failed:
+                    return Group(
+                        text(
+                            "Hosted drafting failed. Review or enter the fields manually.", "warn"
+                        ),
+                        review,
+                    )
+                return review
+            if self.setup_step == "fields":
+                return text("4 / 5  Choose a field to edit", "accent.bold")
         if self.screen == "library":
             return Group(
                 text(self.library_status, "muted"),
@@ -925,7 +1249,14 @@ class Workspace:
             status = progress.state
         rows = list(progress.activity)
         return Group(
-            label("Pipeline", status, "accent"),
+            label(
+                "5 / 5  Explore and verify"
+                if self.next_mode != OFFLINE
+                and self.progress.state.startswith(("EXPLOR", "PLAN", "REPLAY", "CHECK"))
+                else "Pipeline",
+                status,
+                "accent",
+            ),
             progress.offline_pipeline(elapsed)
             if self.next_mode == OFFLINE
             else Group(progress.pipeline(width), progress.metrics(elapsed)),

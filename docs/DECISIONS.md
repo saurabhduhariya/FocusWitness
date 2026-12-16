@@ -98,3 +98,8 @@ The dashboard groups investigation, evidence and verification as workspace tasks
 ### Final terminal evidence UX
 
 Saved-run discovery inspects a bounded set of UUID directories in the configured run root. Only a validated manifest supplies report, verdict and file inventory data. Trace comparison aligns lifecycle events by stage and keyboard action, with observed focus used to pair repeated navigation. The full per-build traces remain available to inspect unmatched steps and timestamps. Fresh replay progress uses local verification events and detached check receipts.
+
+
+### Investigation wizard review
+
+The Rich wizard presents optional disclosure and draft-review callbacks from the existing CLI intent loop. Guided edits encode corrections for that loop. The advanced editor submits changed fields only, so displaying the draft does not resolve uncertain fields. Returning to input setup after disclosure cancels the pending run and starts a new consent flow on retry.

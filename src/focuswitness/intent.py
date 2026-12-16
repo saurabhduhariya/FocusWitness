@@ -50,6 +50,11 @@ from focuswitness.state import (
 if TYPE_CHECKING:
     from focuswitness.sdk import SdkDiagnostic, WireRequestCapture
 
+DRAFT_REQUEST_LIMIT = 6
+DRAFT_TIMEOUT_SECONDS = 30
+DISCLOSURE_QUESTION = "Authorize these hosted disclosures? Enter yes or no. "
+REVIEW_QUESTION = "Enter a JSON object with corrections, yes to confirm, or no to cancel. "
+
 _FIELDS = tuple(name for name in ExpectedBehavior.model_fields if name != "confirmed_at")
 _REQUIRED = ("subject", "trigger_name", "activation", "dismissal", "return_rule")
 _POSITIONAL = re.compile(
@@ -105,7 +110,7 @@ def draft(
     *,
     authorized_models: tuple[str, ...],
     wire_observer: Callable[[WireRequestCapture], None] | None = None,
-    max_provider_requests: int = 6,
+    max_provider_requests: int = DRAFT_REQUEST_LIMIT,
     cancel_event: Event | None = None,
     diagnostic_observer: Callable[[SdkDiagnostic], None] | None = None,
 ) -> tuple[IntentDraft, str]:
@@ -123,7 +128,7 @@ def draft(
         instructions=_INSTRUCTIONS,
         user_message=json.dumps({"report": report}, ensure_ascii=True),
         output_type=IntentDraft,
-        timeout_seconds=30,
+        timeout_seconds=DRAFT_TIMEOUT_SECONDS,
         max_provider_requests=max_provider_requests,
         max_completion_tokens=512,
         live=True,
@@ -175,8 +180,10 @@ def _review(
     initial: IntentDraft,
     ask: Callable[[str], str],
     show: Callable[[str], None],
+    on_review: Callable[[IntentDraft, tuple[str, ...], str], None] | None = None,
 ) -> ExpectedBehavior | None:
     current = initial
+    feedback = ""
     while True:
         show(preview(current))
         missing = [name for name in _REQUIRED if getattr(current, name) is None]
@@ -188,9 +195,10 @@ def _review(
         unresolved = tuple(dict.fromkeys([*missing, *current.uncertain_fields]))
         if unresolved:
             show("Resolve " + ", ".join(unresolved) + " before confirming.")
-        choice = ask(
-            "Enter a JSON object with corrections, yes to confirm, or no to cancel. "
-        ).strip()
+        if on_review is not None:
+            on_review(current, unresolved, feedback)
+        feedback = ""
+        choice = ask(REVIEW_QUESTION).strip()
         if choice.casefold() == "no":
             return None
         if choice.casefold() == "yes":
@@ -202,12 +210,14 @@ def _review(
                     | {"confirmed_at": utc_now_rfc3339()}
                 )
             except ValidationError:
-                show("The fields conflict. Correct the destination or dismissal fields.")
+                feedback = "The fields conflict. Correct the destination or dismissal fields."
+                show(feedback)
                 continue
         try:
             changes = parse_strict_json(choice)
             if not isinstance(changes, dict) or not changes or changes.keys() - set(_FIELDS):
-                show("Enter corrections using the displayed field names.")
+                feedback = "Enter corrections using the displayed field names."
+                show(feedback)
                 continue
             updated = current.model_dump(mode="json") | changes
             updated["uncertain_fields"] = [
@@ -216,7 +226,8 @@ def _review(
             updated["question"] = None
             current = validate_model_json(IntentDraft, canonical_json_bytes(updated))
         except ContractValidationError:
-            show("Those corrections are invalid. Check the field names and values.")
+            feedback = "Those corrections are invalid. Check the field names and values."
+            show(feedback)
 
 
 def _build_ids(case: CaseSpec) -> tuple[str, ...]:
@@ -234,6 +245,8 @@ def confirm(
     show: Callable[[str], None] = print,
     cancel_event: Event | None = None,
     diagnostic_observer: Callable[[SdkDiagnostic], None] | None = None,
+    on_disclosure: Callable[[str, tuple[str, ...], tuple[str, ...], bool], None] | None = None,
+    on_review: Callable[[IntentDraft, tuple[str, ...], str], None] | None = None,
 ) -> ConfirmedIntent | None:
     """Obtain hosted-data consent and human confirmation, then freeze intent.json once."""
     state = run.state
@@ -259,10 +272,10 @@ def confirm(
         show(
             "Drafting sends the report. Investigation also sends the confirmed expectation, locale, and scoped candidate observations."
         )
+        if on_disclosure is not None:
+            on_disclosure(summary.provider_id, models, disclosed, supplied_draft is None)
         while True:
-            consent = (
-                ask("Authorize these hosted disclosures? Enter yes or no. ").strip().casefold()
-            )
+            consent = ask(DISCLOSURE_QUESTION).strip().casefold()
             if consent in ("yes", "no"):
                 break
         if consent == "yes":
@@ -306,7 +319,7 @@ def confirm(
                     supplied_draft = IntentDraft()
             if cancel_event is not None and cancel_event.is_set():
                 raise KeyboardInterrupt
-            expected = _review(supplied_draft, ask, show)
+            expected = _review(supplied_draft, ask, show, on_review)
     except KeyboardInterrupt:
         run.apply_transition(
             state.revision, CancelInvestigationEvent(actor="human", reason="user-cancelled")

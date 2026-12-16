@@ -29,7 +29,17 @@ Use **↑/↓**, **Tab**, **Enter**, or the number shown next to an action. Use 
 .venv/bin/focuswitness tui --provider gemini --project-root . --run-root runs
 ```
 
-Select **New investigation** and choose the bundled booking example, an existing authorized case JSON, or reviewed local static builds within the project root. The selected profile is validated locally. The first prompt identifies the provider, model, and data disclosure. With no supplied draft, consenting permits bounded hosted extraction of the complaint. Review the proposed semantic opener, dismissal, and focus destination in the existing human confirmation prompt before authorizing exploration. The UI uses the CLI's existing limits of six drafting requests and eight exploration requests. Credential configuration and static-build policy are the same as for `author`.
+Choose **New investigation** and pick a source.
+
+- **Try the booking example** opens the reviewed bundled pair with its complaint and supplied intent draft.
+- **Open an existing case** reads a reviewed case JSON describing the complaint, build locations, and any supplied draft.
+- **Investigate your own application** asks for a complaint, a reviewed static candidate, an optional reference, and an optional entry document. The default entry is `index.html`. Press **F2** to insert the bundled complaint for editing. Build authorization uses the existing CLI rules.
+
+The consent screen shows the selected provider, data categories, reference isolation, and existing request and exploration limits. Choose **Authorize hosted requests** explicitly. If the case has no supplied draft, this permits the optional hosted extraction of the complaint. The reference build stays local.
+
+Read **Expected final focus** and **Reported incorrect focus** separately. The latter is part of the complaint. Use **Edit individual fields** for guided corrections or **View or edit advanced JSON** to change multiple fields together. Both editors use the same validation as the CLI. Select **Confirm expected behavior** to finalize the intent and begin exploration.
+
+Use **Esc** to return to earlier input screens with entered values intact. Going back from disclosure or intent review closes the pending run through the cancellation workflow. Retrying from the inputs requires new consent. Once exploration is active, **Esc** requests cancellation and waits for cleanup.
 
 For a recorded case with nonbundled builds, select **Replay with local builds** to provide the authorized build paths. The workflow uses the existing CLI snapshot, approval, evidence and verifier paths. New runs and export receipts use the selected private run root.
 

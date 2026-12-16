@@ -5,8 +5,10 @@ from __future__ import annotations
 import curses
 from io import StringIO
 
+from rich import box
 from rich.color import ColorType
 from rich.console import Console, Group
+from rich.panel import Panel
 from rich.segment import Segment
 from rich.table import Table
 from rich.text import Text
@@ -58,6 +60,7 @@ KEYS = {
     curses.KEY_HOME: "home",
     curses.KEY_END: "end",
     curses.KEY_F1: "help",
+    curses.KEY_F2: "example",
     curses.KEY_BACKSPACE: "backspace",
     curses.KEY_DC: "delete",
     curses.KEY_ENTER: "enter",
@@ -148,7 +151,11 @@ def frame(workspace: Workspace, width: int, height: int) -> list[list[Segment]]:
             "findings": "Project insights",
         }
         parent = parents.get(workspace.screen)
-        title = TITLES[workspace.screen]
+        title = (
+            "Investigation setup"
+            if workspace.screen == "live" and workspace.setup_step
+            else TITLES[workspace.screen]
+        )
         if parent and width >= 70:
             title = f"{parent}  /  {title}"
         header[0].append(text(f"  /  {title} ", "header"))
@@ -163,36 +170,45 @@ def frame(workspace: Workspace, width: int, height: int) -> list[list[Segment]]:
         "insights",
         "verify",
         "diagnostics",
-    )
+    ) or workspace.setup_step in ("consent", "review", "fields")
     body = dashboard_content(workspace, width) if dashboard else workspace.body(width)
     menu = [] if dashboard else action_lines(workspace, width, stacked=stacked)
     footer = []
     if workspace.prompt:
-        # The trusted workflow supplies the full review text and approval wording.
-        detail = []
-        if workspace.screen == "live":
-            # Put the current disclosure or intent review above supplemental case details.
-            detail = [
-                text(message)
-                for message in (
-                    *workspace.review[-2:],
-                    workspace.intake_preview,
-                    workspace.draft_preview,
-                )
-                if message
-            ]
-        body = Group(text(workspace.prompt.title, "accent.bold"), text(""), *detail)
-        value = workspace.prompt.value
-        position = workspace.prompt.cursor
+        prompt = workspace.prompt
+        value, position = prompt.value, prompt.cursor
         cursor = value[position : position + 1] or " "
-        shortened = value[max(0, position - max(8, width // 3)) : position]
-        trailing = value[position + 1 : position + width // 3]
-        footer = [
-            Text.assemble(
-                ("› ", "accent"), text(shortened), text(cursor, "reverse"), text(trailing)
+        entry = Text.assemble(
+            text(value[:position]), text(cursor, "reverse"), text(value[position + 1 :])
+        )
+        wrapped = entry.wrap(console, max(8, width - 4), overflow="fold")
+        active = next(
+            (
+                index
+                for index, row in enumerate(wrapped)
+                if any(span.style == "reverse" for span in row.spans)
             ),
-            text("Enter submit   Esc cancel   PgUp/PgDn review", "muted"),
-        ]
+            len(wrapped) - 1,
+        )
+        visible_input = wrapped[max(0, active - 3) : max(4, active + 1)]
+        panel = Panel(
+            Group(*visible_input),
+            title=text("Input", "accent.bold"),
+            title_align="left",
+            box=box.ROUNDED,
+            border_style="bad" if prompt.error else "accent",
+        )
+        body = Group(
+            text(prompt.step, "accent.bold"),
+            text(prompt.title, "bold"),
+            text(prompt.hint, "muted"),
+            panel,
+            text(f"Error · {prompt.error}" if prompt.error else "", "bad"),
+        )
+        hint = "Enter submit   Esc back   ←/→ edit"
+        if prompt.example:
+            hint += "   F2 booking example"
+        footer = [text(hint, "muted")]
     else:
         if not stacked:
             footer.extend(menu)
