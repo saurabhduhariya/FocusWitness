@@ -16,10 +16,10 @@ from rich.cells import cell_len
 from focuswitness.cli import build_parser, main
 from focuswitness.evidence import EvidenceEvent
 from focuswitness.testcheck import _launch
-from focuswitness.tui.app import DEMO, RECORDING, Workspace, read_run
+from focuswitness.tui.app import DEMO, OFFLINE, RECORDING, Workspace, read_run
 from focuswitness.tui.reports import benchmarks
 from focuswitness.tui.terminal import frame
-from focuswitness.tui.views import VERDICTS, Progress, safe, text
+from focuswitness.tui.views import VERDICTS, Progress, aligned_events, safe, text
 
 pytestmark = pytest.mark.unit
 
@@ -86,6 +86,9 @@ def test_dashboard_startup_is_keyless(workspace, monkeypatch):
     wait(workspace)
     assert workspace.screen == "recorded"
     assert RECORDING in rendered(workspace)
+    assert "Event 9/9 · Complete" in rendered(workspace)
+    assert "Expected behavior" in rendered(workspace)
+    workspace.handle("r")
     workspace.handle("right")
     assert "Event 1/9" in rendered(workspace)
     workspace.handle(" ")
@@ -157,7 +160,7 @@ def test_recorded_pipeline_does_not_invent_tools_or_usage(recorded, workspace):
     workspace.view, workspace.mode, workspace.screen = recorded, RECORDING, "recorded"
     workspace.recorded_index = len(recorded.bundle.events)
     screen = rendered(workspace)
-    assert "Evidence sealed" in screen and "Request starts  Unavailable" in screen
+    assert "Evidence seal" in screen and "provider telemetry unavailable" in screen.lower()
 
 
 def test_live_metrics_are_based_on_actual_receipt_shapes(recorded):
@@ -188,8 +191,8 @@ def test_compare_real_recorded_evidence_and_missing_reference(recorded, workspac
     workspace.screen = "compare"
     screen = rendered(workspace)
     assert "FOCUS MISMATCH" in screen and "PASS" in screen
-    assert "Alpha" in screen and "Delta" in screen and "Closed observed" in screen
-    assert "Selected opener" in screen and "wrong-focus" in screen
+    assert "Alpha" in screen and "Delta" in screen and "dismissed" in screen
+    assert "Confirmed target" in screen and "wrong-focus" in screen
     workspace.screen = "trace"
     assert "navigate" in rendered(workspace) and "Space" in rendered(workspace)
     workspace.screen = "controls"
@@ -234,8 +237,11 @@ def test_verdict_presentation_never_claims_certification_without_evidence(
         details()
         inventory = rendered(workspace, 118, 36)
         assert "generated/test_focus.py" in inventory
-        assert state.eligible_artifact_hash in inventory
-        workspace.handle("enter")
+        assert state.eligible_artifact_hash not in inventory
+        workspace.handle("2")
+        assert state.eligible_artifact_hash in rendered(workspace, 118, 36)
+        workspace.handle("esc")
+        workspace.handle("1")
         assert "No SDK observation pages" in rendered(workspace)
     else:
         assert "Test  Certified" not in visible
@@ -424,3 +430,62 @@ def test_ui_requests_fresh_offline_browser_verification(workspace, recorded, reo
     assert "Candidate dialog dismissed" in events
     assert "Reference dialog dismissed" in events
     assert "Detached Playwright check · reference 3 · pass" in events
+
+
+def test_saved_run_browser_verifies_and_distinguishes_bad_entries(workspace):
+    from shutil import copytree
+    from uuid import uuid4
+
+    from focuswitness._cli_assets import recorded_path
+
+    root = workspace.options.run_root
+    root.mkdir()
+    with recorded_path(DEMO) as source:
+        copytree(source, root / source.name)
+        invalid = root / str(uuid4())
+        copytree(source, invalid)
+        (invalid / "generated" / "test_focus.py").write_text("raise SystemExit(99)\n")
+        (root / str(uuid4())).mkdir()
+        (root / str(uuid4())).symlink_to(source, target_is_directory=True)
+    workspace.handle("2")
+    workspace.library_job.thread.join(timeout=6)
+    workspace.tick()
+    visible = rendered(workspace, 118, 36)
+    assert "Verified" in visible and "WITNESSED" in visible
+    assert "Invalid" in visible and "Incomplete" in visible
+    assert len(workspace.saved_runs) == 3
+    workspace.handle("3")
+    wait(workspace)
+    assert RECORDING in rendered(workspace)
+
+
+def test_trace_alignment_preserves_unmatched_navigation_and_final_assertion(recorded, workspace):
+    candidate, reference = recorded.traces.values()
+    shortened = reference.model_copy(update={"events": reference.events[:1] + reference.events[2:]})
+    pairs = list(aligned_events(candidate, shortened))
+    assert pairs[1][0].stage == "navigate" and pairs[1][1] is None
+    assert pairs[-1][0].stage == pairs[-1][1].stage == "final"
+    workspace.view = recorded
+    workspace.mode = RECORDING
+    workspace.screen = "trace"
+    visible = rendered(workspace, 78, 24)
+    assert "First divergence" in visible and "Final assertion" in visible
+    assert "Space" in visible
+    workspace.handle("1")
+    assert "Trace timestamps" in rendered(workspace)
+    assert "+ 0." in rendered(workspace)
+
+
+def test_offline_progress_tracks_local_work_without_provider_metrics(workspace):
+    workspace.begin_progress(OFFLINE)
+    progress = workspace.progress
+    progress.stages.update({0: "done", 3: "done", 5: "active"})
+    progress.replay_status["candidate"] = "FOCUS_MISMATCH"
+    progress.detached["candidate"] = 2
+    visible = rendered(workspace)
+    assert "Saved plan validation" in visible and "Candidate replay  FOCUS MISMATCH" in visible
+    assert "2 candidate · 0 reference" in visible
+    assert "Request starts" not in visible and "Explore keyboard" not in visible
+    assert "Certified" not in visible
+    workspace.next_mode = "LIVE"
+    assert "Request starts" in rendered(workspace)

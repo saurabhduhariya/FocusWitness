@@ -6,6 +6,7 @@ import re
 import unicodedata
 from collections import deque
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from rich import box
@@ -21,6 +22,7 @@ from focuswitness.contracts import (
     ConfirmedIntent,
     ExecutionTrace,
     SemanticTarget,
+    TraceEvent,
     VerificationResult,
     parse_strict_json,
     validate_model_json,
@@ -108,6 +110,8 @@ class Progress:
     completion_tokens: int | None = None
     _tokens_missing: set[str] = field(default_factory=set)
     _replays: int = 0
+    replay_status: dict[str, str] = field(default_factory=dict)
+    detached: dict[str, int] = field(default_factory=lambda: {"candidate": 0, "reference": 0})
     _reference_requested: bool = False
     integrity: bool = False
 
@@ -214,6 +218,7 @@ class Progress:
 
     def replay(self, role: str, trace: ExecutionTrace | None, status: str) -> None:
         self._replays += 1
+        self.replay_status[role] = status
         if self._replays == 1 + int(self._reference_requested):
             self._stage(5, "done")
         if point(trace, "open"):
@@ -257,6 +262,43 @@ class Progress:
             legend = "✓ complete   ! incomplete or provisional   – unrecorded"
         return Group(grid, text(legend, "muted"))
 
+    def offline_pipeline(self, elapsed_ms: int | None):
+        def stage(index: int) -> str:
+            status = self.stages.get(index)
+            return {"active": "In progress", "done": "Complete", "provisional": "Provisional"}.get(
+                status, "Awaiting prior step"
+            )
+
+        def replay(role: str) -> str:
+            if role in self.replay_status:
+                return self.replay_status[role].replace("_", " ")
+            if (
+                role == "reference"
+                and self.stages.get(0) == "done"
+                and not self._reference_requested
+            ):
+                return "Not supplied"
+            if self.stages.get(5) == "active" and (
+                role == "candidate" or "candidate" in self.replay_status
+            ):
+                return "In progress"
+            return "Awaiting prior step"
+
+        elapsed = f"{elapsed_ms / 1000:.1f}s" if elapsed_ms is not None else UNKNOWN
+        detached = (
+            f"{self.detached['candidate']} candidate · {self.detached['reference']} reference"
+        )
+        return Group(
+            label("Elapsed", elapsed),
+            label("Input validation", stage(0)),
+            label("Saved plan validation", stage(3)),
+            label("Candidate replay", replay("candidate")),
+            label("Reference replay", replay("reference")),
+            label("Detached regression checks", stage(6)),
+            label("Checks completed", detached),
+            label("Evidence sealing", "Verified" if self.integrity else stage(7)),
+        )
+
     def metrics(self, elapsed_ms: int | None = None) -> Text:
         elapsed = self.elapsed_ms if elapsed_ms is None else elapsed_ms
 
@@ -277,6 +319,26 @@ class Progress:
                 f"{measured(self.prompt_tokens)} / {measured(self.completion_tokens)}",
             ),
         )
+
+    def recorded_telemetry(self) -> Text:
+        fields = (
+            ("request starts", self.starts),
+            ("HTTP responses", self.http),
+            ("tool completions", self.tool_completions),
+            ("input tokens", self.prompt_tokens),
+            ("output tokens", self.completion_tokens),
+        )
+        counts = [f"{count} {name}" for name, count in fields if count is not None]
+        if not counts:
+            notice = "Provider telemetry unavailable"
+            if not self.observations:
+                notice = "SDK observations and provider telemetry unavailable"
+            return text(f"{notice} in this recording.", "muted")
+        if not self.observations:
+            counts.append("SDK observations unavailable")
+        if any(count is None for _, count in fields):
+            counts.append("other telemetry unavailable")
+        return label("Recorded telemetry", " · ".join(counts))
 
 
 def point(trace: ExecutionTrace | None, stage: str):
@@ -378,7 +440,22 @@ class RunView:
             border_style=style,
         )
 
-    def comparison(self, width: int):
+    def expected_behavior(self) -> str:
+        if not self.intent:
+            return UNKNOWN
+        expected = self.intent.expected
+        opener = target(
+            SemanticTarget(role="button", name=expected.trigger_name, anchor=expected.subject)
+        )
+        dismissal = (
+            "Escape"
+            if expected.dismissal == "escape"
+            else expected.dismiss_name or "Cancel or Close button"
+        )
+        focus = f"{opener} or {target(expected.alternative)}" if expected.alternative else opener
+        return f"Open {opener} with {expected.activation}. Dismiss with {dismissal}. Return focus to {focus}."
+
+    def comparison(self, width: int, *, detailed: bool = False):
         cards = []
         expected = self.intent.expected if self.intent else None
         requested = (
@@ -405,36 +482,143 @@ class RunView:
             expected_focus = target(result.expected) if result and result.expected else requested
             if expected and expected.alternative and not (result and result.expected):
                 expected_focus += f" or {target(expected.alternative)}"
+            style = status_style(status)
+            compared = opener and expected and isinstance(opener.active, SemanticTarget)
+            opener_matches = (
+                compared
+                and opener.active.name == expected.trigger_name
+                and opener.active.anchor == expected.subject
+            )
+            opener_label = (
+                ("Confirmed target" if opener_matches else "Different target")
+                if compared
+                else "Selected opener"
+            )
             lines = [
-                text(status.replace("_", " "), status_style(status) + ".bold"),
-                label("Requested target", requested),
-                label("Selected opener", target(opener.active) if opener else UNKNOWN),
-                label("Expected focus", expected_focus),
-                label("Observed final focus", target(final.active) if final else UNKNOWN),
-                label("Dialog opened", opening.visible_dialog if opening else UNKNOWN),
-                label("Dialog dismissed", "Closed observed" if closing else UNKNOWN),
-                label("Verification stage", result.stage if result else UNKNOWN),
+                text(status.replace("_", " "), style + ".bold"),
                 label(
-                    "Reason",
-                    result.reason if result else self.bundle.result.state.last_reason or UNKNOWN,
+                    opener_label,
+                    target(opener.active) if opener else UNKNOWN,
+                    "good" if opener_matches else "warn" if compared else "",
+                ),
+                label("Expected focus", expected_focus),
+                label(
+                    "Observed final focus",
+                    target(final.active) if final else UNKNOWN,
+                    style if final else "",
                 ),
             ]
+            if detailed:
+                lines += [
+                    label("Requested target", requested),
+                    label("Dialog opened", opening.visible_dialog if opening else UNKNOWN),
+                    label("Dialog dismissed", "Closed observed" if closing else UNKNOWN),
+                ]
+            else:
+                dialog = (
+                    f"Opened {opening.visible_dialog} · dismissed"
+                    if opening and closing
+                    else f"Opened {opening.visible_dialog} · closure unavailable"
+                    if opening
+                    else "Opening unavailable"
+                )
+                lines.append(label("Dialog", dialog))
+            lines.append(label("Verification stage", result.stage if result else UNKNOWN))
+            if result and (detailed or result.status != "PASS"):
+                lines.append(label("Reason", result.reason, style))
             cards.append(
                 Panel(
                     Group(*lines),
-                    title=role.title(),
+                    title=text(role.title(), "panel.heading"),
                     title_align="left",
                     box=box.ROUNDED,
                     border_style="border",
                 )
             )
+        style, description = VERDICTS.get(self.status, ("warn", "Recorded run outcome"))
+        outcome = Group(text(self.status, style + ".bold"), text(description))
         if width < 65:
-            return Group(*cards)
+            return Group(outcome, *cards)
         row = Table.grid(expand=True, padding=(0, 1))
         row.add_column(ratio=1)
         row.add_column(ratio=1)
         row.add_row(*cards)
-        return row
+        return Group(outcome, row)
+
+    def inventory(self, *, detailed: bool = False):
+        manifest = self.bundle.manifest
+        heading = [
+            label("Run", manifest.run_id),
+            label("Mode / verdict", f"{manifest.mode} / {self.status}"),
+            label("Seal", f"Verified · {len(manifest.files)} files", "good"),
+        ]
+        if detailed:
+            return Group(
+                *heading,
+                label("Source", self.source),
+                *(
+                    Group(label(entry.path, f"{entry.size} bytes"), text(entry.sha256, "muted"))
+                    for entry in manifest.files
+                ),
+            )
+        table = Table(box=box.SIMPLE, header_style="accent.bold", expand=True)
+        table.add_column("File")
+        table.add_column("Bytes", justify="right")
+        table.add_column("Integrity")
+        for entry in manifest.files:
+            table.add_row(text(entry.path), str(entry.size), text("Verified", "good"))
+        return Group(*heading, table)
+
+    def aligned_trace(self):
+        table = Table(box=box.SIMPLE, header_style="accent.bold", expand=True, padding=(0, 1))
+        table.add_column("Stage")
+        table.add_column("Key")
+        table.add_column("Candidate focus", ratio=1)
+        table.add_column("Reference focus", ratio=1)
+        table.add_column("Comparison")
+        candidate, reference = (self.traces[role] for role in ("candidate", "reference"))
+
+        def focus(event: TraceEvent | None) -> str:
+            if event is None:
+                return "—"
+            active = event.active
+            if isinstance(active, SemanticTarget):
+                return f"{active.name} · {active.anchor.name}" if active.anchor else active.name
+            return active
+
+        first = True
+        for left, right in aligned_events(candidate, reference):
+            event = left or right
+            assert event is not None
+            style = "muted"
+            if left is None or right is None:
+                comparison = "Unmatched"
+            elif (left.active, left.visible_dialog, left.inside, left.code) != (
+                right.active,
+                right.visible_dialog,
+                right.inside,
+                right.code,
+            ):
+                comparison, style = ("First divergence" if first else "Divergence"), "bad.bold"
+                first = False
+            else:
+                comparison, style = "Match", "good"
+            stage = "Final assertion" if event.stage == "final" else event.stage
+            table.add_row(
+                text(stage),
+                text(event.key or "—"),
+                text(focus(left)),
+                text(focus(right)),
+                text(comparison, style),
+            )
+        if not candidate and not reference:
+            return text("No recorded keyboard traces.", "muted")
+        shared_missing = {"activate", "open", "dismiss", "closed", "final"} - {
+            event.stage for trace in (candidate, reference) if trace for event in trace.events
+        }
+        if shared_missing:
+            return Group(table, label("Unrecorded stages", ", ".join(sorted(shared_missing))))
+        return table
 
     def timeline(self):
         sections = []
@@ -461,3 +645,23 @@ class RunView:
             if absent:
                 sections.append(label("Stages unavailable", ", ".join(absent)))
         return Group(*sections)
+
+
+def aligned_events(candidate: ExecutionTrace | None, reference: ExecutionTrace | None):
+    """Align lifecycle steps and keys, using the observed destination for repeated navigation."""
+    left = candidate.events if candidate else ()
+    right = reference.events if reference else ()
+
+    def identity(event: TraceEvent):
+        destination = target(event.active) if event.stage == "navigate" else None
+        return event.stage, event.key, destination
+
+    matcher = SequenceMatcher(
+        a=list(map(identity, left)), b=list(map(identity, right)), autojunk=False
+    )
+    for kind, a, b, c, d in matcher.get_opcodes():
+        if kind == "equal":
+            yield from zip(left[a:b], right[c:d], strict=True)
+        else:
+            yield from ((event, None) for event in left[a:b])
+            yield from ((None, event) for event in right[c:d])

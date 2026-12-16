@@ -27,6 +27,7 @@ from focuswitness.config import DEFAULT_CAPS
 from focuswitness.contracts import IntentDraft
 from focuswitness.errors import FocusWitnessError
 from focuswitness.evidence import load_events, verify_manifest
+from focuswitness.tui.library import SavedRun, discover
 from focuswitness.tui.reports import evaluation, findings
 from focuswitness.tui.views import UNKNOWN, Progress, RunView, label, target, text
 
@@ -48,6 +49,7 @@ THEME = Theme(
         "selected": "bold color(231) on color(24)",
     }
 )
+OFFLINE = "FRESH OFFLINE REPLAY — NO LIVE INFERENCE"
 RECORDING = "RECORDED EVIDENCE — NO LIVE INFERENCE"
 DEMO = PACKAGED_RECORDING
 MAX_INPUT = 4096
@@ -128,6 +130,9 @@ class Workspace:
         self.prompt: Prompt | None = None
         self.job: Job | None = None
         self.health_job: Job | None = None
+        self.library_job: Job | None = None
+        self.saved_runs: list[SavedRun] = []
+        self.library_status = ""
         self.progress = Progress()
         self.run_dir: Path | None = None
         self.event_count = 0
@@ -190,6 +195,9 @@ class Workspace:
             self.notice = "Cancellation requested. Waiting for worker cleanup…"
 
     def close(self) -> None:
+        if self.library_job:
+            self.library_job.cancelled.set()
+            self.library_job.thread.join()
         if self.health_job:
             self.health_job.cancelled.set()
             self.health_job.thread.join()
@@ -261,6 +269,15 @@ class Workspace:
     def diagnostics(self) -> None:
         self.cli("doctor", self.provider_flags)
 
+    def browse(self) -> None:
+        self.navigate("library")
+        if self.library_job is None:
+            self.saved_runs = []
+            self.library_status = "Checking saved investigations…"
+            self.library_job = Job(
+                "discover", lambda job: discover(self.options.run_root, job.cancelled)
+            )
+
     def load(self, source: str) -> None:
         chosen = _path(source)
         if self.start("load", lambda _: read_run(chosen)):
@@ -325,7 +342,7 @@ class Workspace:
         if command == "check-export" and self.view and self.view.status == "OBSERVED_MISMATCH":
             options.append("--provisional")
         if self.cli(command, [str(source), *options]):
-            self.begin_progress("FRESH OFFLINE REPLAY — NO LIVE INFERENCE")
+            self.begin_progress(OFFLINE)
 
     def export(self, destination: str) -> None:
         assert self.view is not None
@@ -351,6 +368,13 @@ class Workspace:
     def tick(self, now: float | None = None) -> None:
         now = time.monotonic() if now is None else now
         self.collect_diagnostics()
+        if self.library_job and not self.library_job.thread.is_alive():
+            _, found = self.library_job.events.get_nowait()
+            self.library_job = None
+            if isinstance(found, tuple):
+                self.saved_runs, self.library_status = found
+            else:
+                self.library_status = "Run discovery failed. You can still open a path."
         if self.job:
             while True:
                 try:
@@ -401,6 +425,7 @@ class Workspace:
                     self.progress.replay(role, replay.trace, replay.result.status)
                 elif kind == "detached":
                     role, check = value
+                    self.progress.detached[role] += 1
                     self.progress.note(
                         f"Detached Playwright check · {role} {check.trial} · {check.outcome}"
                     )
@@ -431,7 +456,7 @@ class Workspace:
         if command == "load" and isinstance(value, RunView):
             self.view = value
             self.mode = RECORDING
-            self.recorded_index = 0
+            self.recorded_index = len(value.bundle.events)
             self.screen = "recorded"
             return
 
@@ -476,7 +501,7 @@ class Workspace:
         if self.screen == "dashboard":
             return [
                 ("New investigation", lambda: self.navigate("setup")),
-                ("Investigations & evidence", lambda: self.navigate("library")),
+                ("Investigations & evidence", self.browse),
                 ("Verify regression test", lambda: self.navigate("verify")),
                 ("Quick-start demonstration", lambda: self.load(str(DEMO))),
                 ("Project insights", lambda: self.navigate("insights")),
@@ -518,6 +543,14 @@ class Workspace:
                     "Open saved investigation",
                     lambda: self.ask("Path to a sealed run directory", self.load),
                 ),
+                *(
+                    (
+                        f"{run.path.name[:8]} · {run.verdict}",
+                        lambda path=run.path: self.load(str(path)),
+                    )
+                    for run in self.saved_runs
+                    if run.integrity == "Verified"
+                ),
             ]
         if self.screen == "verify":
             return [
@@ -554,9 +587,9 @@ class Workspace:
             if view.publication_allowed:
                 actions.append(
                     (
-                        "Export provisional test"
+                        "Export provisional"
                         if view.status == "OBSERVED_MISMATCH"
-                        else "Export regression test",
+                        else "Export test",
                         lambda: self.ask("Destination .py in an existing directory", self.export),
                     )
                 )
@@ -566,8 +599,15 @@ class Workspace:
             if self.screen == "result":
                 actions.append(("Dashboard", self.dashboard))
             return actions
+        if self.screen == "compare":
+            return [("Detailed comparison", lambda: self.navigate("comparison-details"))]
+        if self.screen == "trace":
+            return [("Full trace and times", lambda: self.navigate("trace-details"))]
         if self.screen == "evidence" and self.view:
-            return [("Observed controls", lambda: self.navigate("controls"))]
+            return [
+                ("Observed controls", lambda: self.navigate("controls")),
+                ("Full paths and SHA-256", lambda: self.navigate("file-details")),
+            ]
         if self.screen == "diagnostics":
             return [("Run local checks again", self.diagnostics)]
         if self.screen == "live":
@@ -634,6 +674,9 @@ class Workspace:
                 self.running = False
             return
         if self.screen == "recorded":
+            if key in ("r", "home"):
+                self.play_at, self.recorded_index, self.offset = None, 0, 0
+                return
             if key in ("left", "right"):
                 self.play_at = None
                 self.step(-1 if key == "left" else 1)
@@ -734,7 +777,23 @@ class Workspace:
                 label("Build scope", self.options.project_root),
             )
         if self.screen == "library":
-            return text("Open a sealed run to review its verdict, timeline, and test.")
+            return Group(
+                text(self.library_status, "muted"),
+                *(
+                    Group(
+                        text(""),
+                        label(
+                            run.path.name[:8],
+                            " · ".join(
+                                filter(None, (run.integrity, run.mode, run.verdict, run.timestamp))
+                            ),
+                            "good" if run.integrity == "Verified" else "warn",
+                        ),
+                        text(run.report) if run.report else text(run.path.name, "muted"),
+                    )
+                    for run in self.saved_runs
+                ),
+            )
         if self.screen == "insights":
             return text("Read the published evaluation and OpenMinion findings.")
         if self.screen == "verify":
@@ -760,21 +819,17 @@ class Workspace:
                 box=box.ROUNDED,
             )
         if self.screen == "compare" and view:
-            return Group(label("Verdict", view.status), view.comparison(width))
+            return view.comparison(width)
+        if self.screen == "comparison-details" and view:
+            return view.comparison(width, detailed=True)
         if self.screen == "trace" and view:
+            return view.aligned_trace()
+        if self.screen == "trace-details" and view:
             return view.timeline()
         if self.screen == "controls":
             return self.controls()
-        if self.screen == "evidence" and view:
-            return Group(
-                label("Source", view.source),
-                label("Run", view.bundle.manifest.run_id),
-                label("Seal", "Verified", "good"),
-                *(
-                    Group(label(entry.path, f"{entry.size} bytes"), text(entry.sha256, "muted"))
-                    for entry in view.bundle.manifest.files
-                ),
-            )
+        if self.screen in ("evidence", "file-details") and view:
+            return view.inventory(detailed=self.screen == "file-details")
         if self.screen == "preview" and view and view.artifact is not None:
             return Group(
                 *(
@@ -826,31 +881,44 @@ class Workspace:
         elapsed = None
         if recorded and view:
             progress = Progress(state="AWAITING_PLAYBACK")
+            total = len(view.bundle.events)
+            complete = self.recorded_index == total
             for event in view.bundle.events[: self.recorded_index]:
                 progress.apply(event)
-                if event.event_type == "state.transition":
-                    change = event.payload["event"]["kind"]
-                    if change == "start_checking_test" and view.verified:
-                        for role, trace in view.traces.items():
-                            replay = getattr(view.verified, role)
-                            if replay:
-                                progress.replay(role, trace, replay.status)
-                    elif (
-                        change in ("complete_witnessed", "complete_observed_mismatch")
-                        and view.verified
-                    ):
-                        for check in view.verified.checks:
-                            progress.note(
-                                f"Detached Playwright check completed · trial {check.trial} · {check.outcome}"
-                            )
-            total = len(view.bundle.events)
-            if self.recorded_index == total:
+            if complete:
                 progress.sealed()
-            status = (
-                f"Event {self.recorded_index}/{total} · "
-                + ("Playing" if self.play_at else "Paused")
-                + " · ←/→ step   Space play/pause"
-            )
+            filled = 12 * self.recorded_index // total if total else 0
+            status = "Complete" if complete else "Playing" if self.play_at else "Paused"
+            case = view.case()
+            event = progress.activity[-1][1] if progress.activity else "Start of recording"
+            rows = [
+                label(
+                    "Playback",
+                    f"{'■' * filled}{'·' * (12 - filled)}  Event {self.recorded_index}/{total} · {status}",
+                    "accent",
+                ),
+                label("Verdict", view.status, "accent.bold")
+                if complete
+                else label("Latest event", event),
+                label("Complaint", case.report if case else UNKNOWN),
+                label("Expected behavior", view.expected_behavior()),
+            ]
+            if complete:
+                rows.append(label("Evidence seal", "Verified", "good"))
+            elif self.recorded_index:
+                stored = view.bundle.events[self.recorded_index - 1]
+                rows.append(
+                    label(
+                        "Stored event", f"{stored.event_type} · +{stored.monotonic_ms / 1000:.2f}s"
+                    )
+                )
+            rows.append(progress.recorded_telemetry())
+            if not complete:
+                rows.extend(
+                    label(f"+{stamp / 1000:.2f}s" if stamp is not None else "•", message)
+                    for stamp, message in list(progress.activity)[-5:-1][::-1]
+                )
+            return Group(*rows)
         else:
             progress = self.progress
             elapsed = int((time.monotonic() - self.job.started) * 1000) if self.job else None
@@ -858,8 +926,9 @@ class Workspace:
         rows = list(progress.activity)
         return Group(
             label("Pipeline", status, "accent"),
-            progress.pipeline(width, terminal=recorded and progress.integrity),
-            progress.metrics(elapsed),
+            progress.offline_pipeline(elapsed)
+            if self.next_mode == OFFLINE
+            else Group(progress.pipeline(width), progress.metrics(elapsed)),
             Panel(
                 Group(
                     *(

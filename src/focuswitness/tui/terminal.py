@@ -14,7 +14,9 @@ from rich.text import Text
 from focuswitness.tui.app import THEME, Workspace
 from focuswitness.tui.views import text
 
-DASHBOARD_DESCRIPTION = "Investigate keyboard accessibility bugs. Generate independently verified regression tests."
+DASHBOARD_DESCRIPTION = (
+    "Investigate keyboard accessibility bugs. Generate independently verified regression tests."
+)
 TITLES = {
     "setup": "New investigation",
     "library": "Investigations & evidence",
@@ -25,15 +27,27 @@ TITLES = {
     "recorded": "Recorded timeline",
     "result": "Results",
     "compare": "Build comparison",
+    "comparison-details": "Detailed comparison",
     "trace": "Keyboard and focus trace",
+    "trace-details": "Trace timestamps",
     "controls": "Observed controls",
     "evidence": "Evidence details",
+    "file-details": "Paths and SHA-256",
     "preview": "Playwright test preview",
     "evaluation": "Evaluation dashboard",
     "findings": "SDK engineering findings",
     "diagnostics": "Environment diagnostics",
     "help": "Keyboard help",
 }
+DASHBOARD_HINTS = (
+    "Live · Authorize provider use and confirm the expected keyboard behavior.",
+    "Offline · Browse and inspect saved investigations.",
+    "Offline · Replay a saved plan in sandboxed Chromium.",
+    "Offline · Explore the bundled verified witness.",
+    "Offline · Read the published evaluation and SDK findings.",
+    "Offline · Check local readiness.",
+    "Exit FocusWitness.",
+)
 KEYS = {
     curses.KEY_UP: "up",
     curses.KEY_DOWN: "down",
@@ -73,13 +87,14 @@ def dashboard_content(workspace: Workspace, width: int, *, highlight: bool = Tru
         marker = "›" if selected else " "
         menu.add_row(text(f"{marker} {index + 1}  {name}"), style="selected" if selected else "")
 
+    hint = text(DASHBOARD_HINTS[workspace.selection], "muted") if highlight else text("")
     if width < 72:
-        return Group(menu, text(""), workspace.dashboard_info(compact=True))
+        return Group(menu, text(""), workspace.dashboard_info(compact=True), hint)
     layout = Table.grid(expand=True, padding=(0, 2))
     layout.add_column(ratio=4)
     layout.add_column(ratio=5)
     layout.add_row(menu, workspace.dashboard_info())
-    return layout
+    return Group(layout, text(""), hint)
 
 
 def action_lines(workspace: Workspace, width: int, *, stacked: bool) -> list:
@@ -123,7 +138,20 @@ def frame(workspace: Workspace, width: int, height: int) -> list[list[Segment]]:
             header.append(text(""))
         header.append(text(DASHBOARD_DESCRIPTION))
     else:
-        header[0].append(text(f"  /  {TITLES[workspace.screen]} ", "header"))
+        parents = {
+            "compare": "Results",
+            "comparison-details": "Build comparison",
+            "trace": "Results",
+            "trace-details": "Focus trace",
+            "file-details": "Evidence details",
+            "evaluation": "Project insights",
+            "findings": "Project insights",
+        }
+        parent = parents.get(workspace.screen)
+        title = TITLES[workspace.screen]
+        if parent and width >= 70:
+            title = f"{parent}  /  {title}"
+        header[0].append(text(f"  /  {title} ", "header"))
     mode = workspace.next_mode if workspace.screen == "live" else workspace.mode
     if mode:
         header.append(text(f" {mode}", "warn.bold" if "RECORDED" in mode else "accent.bold"))
@@ -168,11 +196,14 @@ def frame(workspace: Workspace, width: int, height: int) -> list[list[Segment]]:
     else:
         if not stacked:
             footer.extend(menu)
-        keys = (
-            "↑↓ select   Enter open   1–7 jump   ? help"
-            if dashboard
-            else "↑↓ select   Enter open   PgUp/PgDn scroll   Esc back   ? help"
-        )
+        if dashboard:
+            keys = "↑↓ select   Enter open   1–7 jump   ? help"
+        elif workspace.screen == "recorded":
+            keys = "←/→ step   Space play/pause   R restart   PgUp/Dn scroll   Esc back"
+        elif not menu:
+            keys = "↑↓ / PgUp/PgDn scroll   Esc back   ? help"
+        else:
+            keys = "↑↓ select   Enter open   PgUp/PgDn scroll   Esc back   ? help"
         footer.append(text(keys, "muted"))
     if workspace.notice and not workspace.prompt:
         footer.insert(0, text(workspace.notice, "warn"))
@@ -185,7 +216,7 @@ def frame(workspace: Workspace, width: int, height: int) -> list[list[Segment]]:
     if workspace.prompt:
         content = lines(body)
     elif stacked and menu:
-        if width < 60:
+        if width < 60 or workspace.screen == "library":
             content = lines(*menu, text(""), body)
         else:
             content = lines(body, text(""), *menu)

@@ -85,3 +85,30 @@ git diff --check
 The final focused run passed 22 tests in 3.60 s, with the two existing fresh-browser regression tests deselected. Lint, format and Git whitespace checks exited 0. The captured readiness check launched local Chromium. The walkthrough of the witness used the sealed archive. Zero hosted requests and zero benchmark runs occurred. The scope covered the three TUI presentation modules, focused navigation tests, operator docs and three dashboard captures. The archive, report projections, dependencies and CLI code matched `e04e9bc`. The original 712-check checkpoint above records the previous Phase 14 implementation.
 
 **Step 14.2 remains verified. GO for Phase 15 entry.** Packaging is pending.
+
+## Final presentation pass
+
+This follow-up started from `bd8e5ce`. The Rich/curses workspace now has action descriptions, a bounded saved-run browser, completed recorded summaries, side-by-side comparisons, aligned focus traces, an offline verification pipeline, and a compact verified evidence inventory. Detailed per-build timestamps, observed controls, paths and hashes are available as secondary actions. The browser validates up to six UUID-named runs from the first 256 entries. It skips symlinks and checks each selected run again through the trusted validator before opening it. Missing manifests and failed seal validation have distinct labels.
+
+At 80×24 I exercised the saved-run list with a verified bundle, an incomplete directory, and a deliberately invalid manifest. I inspected the completed summary, stepped and restarted playback, checked the aligned trace and full timestamps, and opened the inventory and hash screens. At 120×36 I inspected the candidate/reference verdict and ran an actual offline Chromium verification through the certified result. The archived witness recorded `Space` on the Cancel button. Its first focus divergence appears at the closed-dialog stage, before the final assertion. The recording has unavailable SDK observations and provider data.
+
+- [Recorded summary at 80×24](screens/recorded-summary-80.png)
+- [Aligned focus trace at 80×24](screens/aligned-trace-80.png)
+- [Build comparison at 120×36](screens/comparison-120.png)
+- [Fresh offline progress at 120×36](screens/offline-progress-120.png)
+
+The capture pass exited 0. The separate focused runs used the existing environment, with provider credentials removed. Test selections and counts follow.
+
+```bash
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
+export FOCUSWITNESS_EXPORT_PYTHON="$PWD/.venv-export/bin/python"
+export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+unset GEMINI_API_KEY GROQ_API_KEY OPENAI_API_KEY
+.venv/bin/python -m pytest -q tests/tui tests/integration/test_evidence.py tests/e2e/test_cli_offline.py -k 'not evaluate' -m 'not browser' --tb=short --show-capture=no
+.venv/bin/python -m pytest -q tests/tui tests/e2e/test_cli_offline.py -m browser --tb=short --show-capture=no
+.venv/bin/python -m pytest -q tests/tui -m 'not browser' --tb=short --show-capture=no
+```
+
+The first focused pass identified wrapped trace rows and display assertions that still expected the older dialog and timestamp labels. The trace columns were tightened and the assertions were corrected. The combined key-free TUI, evidence and CLI run passed 48 checks with seven deselected in 4.84 s. The sandboxed Chromium TUI and CLI selection passed six checks with 28 deselected in 54.13 s. A final pass over the adjusted terminal labels and telemetry summary passed 25 TUI checks with two browser tests deselected in 3.92 s. All three commands exited 0, as did Ruff lint, formatting and Git whitespace checks. The original full Phase 14 suite remains recorded above. The updated presentation used the existing Rich dependency and sent zero hosted requests. Phase 15 packaging and the next comprehensive checkpoint are pending.
+
+**Step 14.2 remains verified. GO for Phase 15 entry.** The operator authorized a presentation-only follow-up. The Phase 15 release checkpoint and packaging remain pending. The saved-run limits and trace-matching rules are presentation choices. Unmatched trace events stay visible, and the timestamp view preserves each original event sequence.
