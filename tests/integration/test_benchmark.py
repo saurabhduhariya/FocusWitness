@@ -12,7 +12,7 @@ from focuswitness.benchmark_mock import respond
 from focuswitness.config import GEMINI_MODEL
 from focuswitness.contracts import Anchor, SemanticTarget
 from focuswitness.corpus import verify_corpus_freeze
-from focuswitness.errors import FocusWitnessError
+from focuswitness.errors import FocusWitnessError, IntegrityError
 from focuswitness.fixtures import snapshot
 from focuswitness.state import CancelInvestigationEvent
 
@@ -89,6 +89,31 @@ def test_unrun_attempts_are_visible_and_interrupted_claim_is_not_replaced(tmp_pa
         stream.write(before)
     with pytest.raises(FocusWitnessError, match="hash"):
         benchmark.entries_at(out, protocol)
+
+
+@pytest.mark.parametrize("failure", ["original-seal", "linked-seal"])
+def test_integrity_failure_is_journaled_before_scheduler_pauses(tmp_path, monkeypatch, failure):
+    out = tmp_path / "integrity-stop"
+    protocol = benchmark.prepare(ROOT, DEV, PROFILE, out, repetitions=1, mock=True)
+    assert len(protocol.schedule) == 8
+    seen = []
+
+    def fail(_root, current, item, *_):
+        seen.append(item.attempt)
+        if failure == "original-seal":
+            raise IntegrityError("Injected sealing failure")
+        partial = benchmark._interrupted(out, current, item, "application-error")
+        return partial.model_copy(update={"reordered_verdict": "integrity-error"})
+
+    monkeypatch.setattr(benchmark, "trial", fail)
+    status = benchmark.execute(ROOT, out, PROFILE)
+    first = protocol.schedule[0]
+    assert status["paused"] and status["finished"] == 1 and status["unrun"] == 7
+    assert seen == [first.attempt]
+    entry = benchmark.entries_at(out, protocol)[first.attempt]
+    assert entry.trial.result.failure == "integrity-error" or (
+        entry.trial.reordered_verdict == "integrity-error"
+    )
 
 
 def test_heldout_verifies_hashes_without_loading_oracle_values():

@@ -1016,6 +1016,7 @@ def execute(
                 expected_manifest=info["reference_manifest"],
             )
             record(item)
+            evidence_failed = False
             with _track_sigint() as interrupted:
                 try:
                     measured = trial(
@@ -1030,6 +1031,9 @@ def execute(
                         transport,
                     )
                 except (FocusWitnessError, OSError, KeyboardInterrupt) as exc:
+                    evidence_failed = isinstance(exc, FocusWitnessError) and (
+                        exc.failure.stage == "evidence" or exc.failure.code == "integrity-error"
+                    )
                     reason = (
                         exc.failure.code
                         if isinstance(exc, FocusWitnessError)
@@ -1041,9 +1045,19 @@ def execute(
             if interrupted.is_set() and measured.result.failure != "user-cancelled":
                 measured = _interrupted(out, protocol, item, "user-cancelled")
             record(item, measured)
+            missing_seal = protocol.mode == "live" and (
+                measured.evidence_hash is None
+                or (
+                    measured.result.valid_export
+                    and not item.reorder
+                    and measured.reordered_hash is None
+                )
+            )
             if (
-                measured.result.failure == "user-cancelled"
-                or measured.reordered_verdict == "user-cancelled"
+                evidence_failed
+                or missing_seal
+                or measured.result.failure in ("user-cancelled", "integrity-error")
+                or measured.reordered_verdict in ("user-cancelled", "integrity-error")
                 or any(w.http_status == 429 for w in measured.wires)
             ):
                 pause = True
