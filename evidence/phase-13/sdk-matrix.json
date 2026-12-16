@@ -1,0 +1,657 @@
+{
+  "hosted_requests": 0,
+  "locked_wheel_sha256": "5979610bb7039f402bfa4342901661c106db22bb54736da506723ff53e168d5d",
+  "mode": "offline",
+  "model": "gemini-3.5-flash-lite",
+  "platform": "Linux-7.3.8-zen1-1-zen-x86_64-with-glibc2.44",
+  "profile_sha256": "84a4aee6a084f4dce0aa1647f1bb0480a30514c361187cde112dc4effb4bfa4f",
+  "python": "3.11.18",
+  "results": {
+    "observation_size": {
+      "elapsed_ms": 4,
+      "observations": {
+        "conditions": [
+          {
+            "adapter_bytes": [
+              461
+            ],
+            "adapter_sha256": [
+              "22f82506160ee07d9468d419f7a2044b10219ffb8fbeff2f5234e68adef40111"
+            ],
+            "emitted_observation_bytes": [
+              400
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 400,
+            "position": "start",
+            "reported_truncation": [
+              null
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              461
+            ],
+            "adapter_sha256": [
+              "b3b34077ec558179e3521fb905228e39e21b59217674834a4aa808feafd1c9f8"
+            ],
+            "emitted_observation_bytes": [
+              400
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 400,
+            "position": "end",
+            "reported_truncation": [
+              null
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              286,
+              261
+            ],
+            "adapter_sha256": [
+              "6dba5073574d43c340e07928ac4006cd0c6ff39c0ef053c57edd34edc13d8421",
+              "b60a8cc457d9912eee2cf66802c252a9ff591b16d57c69965142ec476fc7b42e"
+            ],
+            "emitted_observation_bytes": [
+              200,
+              200
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 400,
+            "position": "paged",
+            "reported_truncation": [
+              null,
+              null
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              961
+            ],
+            "adapter_sha256": [
+              "61bffb79bdb15ff55041055bd875a58a970c484f96eaba4ce88adf564988e514"
+            ],
+            "emitted_observation_bytes": [
+              900
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 900,
+            "position": "start",
+            "reported_truncation": [
+              null
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              961
+            ],
+            "adapter_sha256": [
+              "62faa7ed3f2a229a90e0535728ef9a9dfd2bac594208a7060f4e003c15b49774"
+            ],
+            "emitted_observation_bytes": [
+              900
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 900,
+            "position": "end",
+            "reported_truncation": [
+              null
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              536,
+              511
+            ],
+            "adapter_sha256": [
+              "90ee2edff62921446e0f9b717f9a5e1e35e4bac1cc328642ac35f953c208b3e8",
+              "d8c08177042c3783d5ea83e4896918eeb4bd529e2f9282e26336b2915aa2f072"
+            ],
+            "emitted_observation_bytes": [
+              450,
+              450
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 900,
+            "position": "paged",
+            "reported_truncation": [
+              null,
+              null
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              1413
+            ],
+            "adapter_sha256": [
+              "908fb070573ca3ec04bab410071f79bdaf8771bc4d3fa7c09fc9efae1f1faaa1"
+            ],
+            "emitted_observation_bytes": [
+              1400
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 1400,
+            "position": "start",
+            "reported_truncation": [
+              {
+                "field_count": 1,
+                "fields": [
+                  {
+                    "kept": 1200,
+                    "kind": "string",
+                    "path": "outputs.data",
+                    "total": 1400
+                  }
+                ],
+                "truncated": true
+              }
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              1413
+            ],
+            "adapter_sha256": [
+              "ac32b7cd5927426701e532acf6c443abc9499a3759b8615a718cadeef03fb89e"
+            ],
+            "emitted_observation_bytes": [
+              1400
+            ],
+            "marker_present": false,
+            "nominal_observation_characters": 1400,
+            "position": "end",
+            "reported_truncation": [
+              {
+                "field_count": 1,
+                "fields": [
+                  {
+                    "kept": 1200,
+                    "kind": "string",
+                    "path": "outputs.data",
+                    "total": 1400
+                  }
+                ],
+                "truncated": true
+              }
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              786,
+              761
+            ],
+            "adapter_sha256": [
+              "63c50e1a8b2be957625d1746f00b9897d8dbf901acb5d3856c0e5451f1815ef0",
+              "d6acb507122529a7cff09b3652206007c22bf830c5c8af18ce8d6e6a2fd18451"
+            ],
+            "emitted_observation_bytes": [
+              700,
+              700
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 1400,
+            "position": "paged",
+            "reported_truncation": [
+              null,
+              null
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              1413
+            ],
+            "adapter_sha256": [
+              "1123d425ee0e78f1a9a7ce1ec06298f45c886b6f7f7b1be2ca7f8fcde4d5ea1a"
+            ],
+            "emitted_observation_bytes": [
+              2400
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 2400,
+            "position": "start",
+            "reported_truncation": [
+              {
+                "field_count": 1,
+                "fields": [
+                  {
+                    "kept": 1200,
+                    "kind": "string",
+                    "path": "outputs.data",
+                    "total": 2400
+                  }
+                ],
+                "truncated": true
+              }
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              1413
+            ],
+            "adapter_sha256": [
+              "ba20b79be76db96ba2e4ada40f334237e4caf07fc526222cb4701c396816e343"
+            ],
+            "emitted_observation_bytes": [
+              2400
+            ],
+            "marker_present": false,
+            "nominal_observation_characters": 2400,
+            "position": "end",
+            "reported_truncation": [
+              {
+                "field_count": 1,
+                "fields": [
+                  {
+                    "kept": 1200,
+                    "kind": "string",
+                    "path": "outputs.data",
+                    "total": 2400
+                  }
+                ],
+                "truncated": true
+              }
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          },
+          {
+            "adapter_bytes": [
+              1286,
+              1261
+            ],
+            "adapter_sha256": [
+              "2c772944808f2f6810cdc167bdfa389cc638756218be8a320625314b999bede8",
+              "8a50eaab93891879fce2223aa974df912c17b456821a216b0387321588078126"
+            ],
+            "emitted_observation_bytes": [
+              1200,
+              1200
+            ],
+            "marker_present": true,
+            "nominal_observation_characters": 2400,
+            "position": "paged",
+            "reported_truncation": [
+              null,
+              null
+            ],
+            "simulated_provider_usage": [
+              120,
+              12,
+              132
+            ]
+          }
+        ],
+        "mode": "installed SDK compaction and adapter with fake HTTP response"
+      },
+      "status": "passed"
+    },
+    "registration": {
+      "elapsed_ms": 524,
+      "observations": {
+        "caller_registration_survived": true,
+        "collision_error": "ToolRuntimeError",
+        "healthy_direct_body_effects": 2,
+        "mode": "installed Agent registration and registry with stubbed run_turn",
+        "temporary_removed_after_success_and_failure": true
+      },
+      "status": "passed"
+    },
+    "schema_wire": {
+      "elapsed_ms": 2433,
+      "observations": {
+        "conditions": [
+          {
+            "diagnostics": [],
+            "elapsed_ms": 1184,
+            "failure": null,
+            "schema_enabled": false,
+            "sdk_state": "completed",
+            "typed_matches": true,
+            "whole_json_matches": true,
+            "wires": [
+              {
+                "completion_tokens": null,
+                "declared_tools": [],
+                "has_legacy_functions": false,
+                "http_status": null,
+                "input_bytes": 9056,
+                "model": "gemini-3.5-flash-lite",
+                "parallel_tool_calls": null,
+                "prompt_tokens": null,
+                "provider_error": null,
+                "rate_limit": null,
+                "request_id_sha256": null,
+                "request_index": 1,
+                "response_format_name": null,
+                "retry_after_seconds": null,
+                "thinking_tokens": null,
+                "tool_names": [],
+                "total_tokens": null
+              }
+            ]
+          },
+          {
+            "diagnostics": [],
+            "elapsed_ms": 1189,
+            "failure": null,
+            "schema_enabled": true,
+            "sdk_state": "completed",
+            "typed_matches": true,
+            "whole_json_matches": true,
+            "wires": [
+              {
+                "completion_tokens": null,
+                "declared_tools": [],
+                "has_legacy_functions": false,
+                "http_status": null,
+                "input_bytes": 9234,
+                "model": "gemini-3.5-flash-lite",
+                "parallel_tool_calls": null,
+                "prompt_tokens": null,
+                "provider_error": null,
+                "rate_limit": null,
+                "request_id_sha256": null,
+                "request_index": 1,
+                "response_format_name": "Answer",
+                "retry_after_seconds": null,
+                "thinking_tokens": null,
+                "tool_names": [],
+                "total_tokens": null
+              }
+            ]
+          }
+        ],
+        "mode": "installed SDK and native Gemini codec with synthetic replies",
+        "request_shapes": [
+          {
+            "inline_schema": false,
+            "tools": false
+          },
+          {
+            "inline_schema": true,
+            "tools": false
+          }
+        ]
+      },
+      "status": "passed"
+    },
+    "session_isolation": {
+      "elapsed_ms": 661,
+      "observations": {
+        "fresh_root_marker_present": false,
+        "mode": "installed SDK turn routing with scripted adapter replies",
+        "requests_in_each_condition": [
+          3,
+          3,
+          3
+        ],
+        "same_thread_identity": true,
+        "same_thread_marker_present": true,
+        "separate_session_and_thread_identity": true
+      },
+      "status": "passed"
+    },
+    "signature": {
+      "elapsed_ms": 4,
+      "observations": {
+        "SDK": "0.1.26",
+        "canonical_validation": {
+          "extra_content": "extra_forbidden",
+          "thoughtSignature": "extra_forbidden"
+        },
+        "conditions": {
+          "signed": {
+            "id_arguments_and_result_preserved": true,
+            "input_tokens": null,
+            "outbound_call_fields": [
+              "function",
+              "id",
+              "type"
+            ],
+            "represented_call_fields": [
+              "arguments",
+              "batch_index",
+              "depends_on",
+              "id",
+              "name",
+              "status"
+            ],
+            "signature_in_outbound_messages": false,
+            "simulated_response_count": 2
+          },
+          "unsigned": {
+            "id_arguments_and_result_preserved": true,
+            "input_tokens": null,
+            "outbound_call_fields": [
+              "function",
+              "id",
+              "type"
+            ],
+            "represented_call_fields": [
+              "arguments",
+              "batch_index",
+              "depends_on",
+              "id",
+              "name",
+              "status"
+            ],
+            "signature_in_outbound_messages": false,
+            "simulated_response_count": 2
+          }
+        },
+        "endpoint_base": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "mode": "actual OpenAI adapter with fake HTTP response",
+        "native_fixture_shape": [
+          "functionCall",
+          "thoughtSignature"
+        ],
+        "preset_adapter": "openai"
+      },
+      "status": "passed"
+    },
+    "structured_output": {
+      "elapsed_ms": 1164,
+      "observations": {
+        "conditions": {
+          "no_tool_valid": {
+            "body_effects": 0,
+            "error_type": null,
+            "invalid_output_bytes": null,
+            "output_matches": true,
+            "validation_types": [],
+            "wire": [
+              {
+                "body_marker": false,
+                "fixture_tool_exposed": false,
+                "schema_name": null
+              },
+              {
+                "body_marker": false,
+                "fixture_tool_exposed": false,
+                "schema_name": null
+              },
+              {
+                "body_marker": false,
+                "fixture_tool_exposed": false,
+                "schema_name": null
+              }
+            ]
+          },
+          "tool_invalid": {
+            "body_effects": 1,
+            "error_type": "AgentOutputValidationError",
+            "invalid_output_bytes": 21,
+            "output_matches": false,
+            "validation_types": [
+              "json_invalid"
+            ],
+            "wire": [
+              {
+                "body_marker": false,
+                "fixture_tool_exposed": true,
+                "schema_name": null
+              },
+              {
+                "body_marker": false,
+                "fixture_tool_exposed": false,
+                "schema_name": null
+              },
+              {
+                "body_marker": false,
+                "fixture_tool_exposed": false,
+                "schema_name": null
+              },
+              {
+                "body_marker": true,
+                "fixture_tool_exposed": true,
+                "schema_name": null
+              },
+              {
+                "body_marker": true,
+                "fixture_tool_exposed": false,
+                "schema_name": null
+              }
+            ]
+          },
+          "tool_valid": {
+            "body_effects": 1,
+            "error_type": null,
+            "invalid_output_bytes": null,
+            "output_matches": true,
+            "validation_types": [],
+            "wire": [
+              {
+                "body_marker": false,
+                "fixture_tool_exposed": true,
+                "schema_name": null
+              },
+              {
+                "body_marker": false,
+                "fixture_tool_exposed": false,
+                "schema_name": null
+              },
+              {
+                "body_marker": false,
+                "fixture_tool_exposed": false,
+                "schema_name": null
+              },
+              {
+                "body_marker": true,
+                "fixture_tool_exposed": true,
+                "schema_name": null
+              },
+              {
+                "body_marker": true,
+                "fixture_tool_exposed": false,
+                "schema_name": null
+              }
+            ]
+          }
+        },
+        "mode": "installed SDK turns with scripted Chat Completions responses"
+      },
+      "status": "passed"
+    }
+  },
+  "reused_evidence": {
+    "adapter_compatibility": {
+      "existing": "evidence/phase-12/dev-live-v1/summary.md",
+      "historical_groq": "evidence/feasibility/A/README.md",
+      "missing_control": "Run adapter ingest and continuation serialization with and without synthetic signature fields."
+    },
+    "error_and_cleanup": {
+      "corroboration": "tests/integration/test_gemini.py::test_gemini_body_timeout_preserves_available_http_status",
+      "existing": "evidence/phase-11/gemini-recovery.md",
+      "missing_control": "Isolate typed output rejection after a completed harmless tool body."
+    },
+    "isolation": {
+      "existing": "tests/integration/test_exposure.py::test_runtime_inventory_isolated_env_and_offline_step12_booking_grounding",
+      "missing_control": "Inspect request history for the same thread versus a fresh session and data root."
+    },
+    "observation_size": {
+      "corroboration": "tests/browser/test_observe.py::test_pagination_byte_budget_early_spill_oversize_and_ax_node_cap",
+      "existing": "tests/integration/test_tools.py::test_describe_pagination_byte_cap_foreign_tokens_and_reference_rejection",
+      "missing_control": "Measure bytes and sentinel survival through adapter serialization."
+    },
+    "policy": {
+      "corroboration": "tests/integration/test_exposure.py::test_scoped_approval_gate_enforces_preauth_budget_permanence_stale_and_exception",
+      "existing": "evidence/phase-5.md",
+      "missing_control": null
+    },
+    "registration": {
+      "existing": "tests/integration/test_tools.py::test_sdk_runtime_factory_wire_payload_matching_and_end_to_end_turn",
+      "missing_control": "Same declaration reused across an ownership boundary and a distinct duplicate name."
+    },
+    "semantic_selection": {
+      "corroboration": "tests/integration/test_investigate.py::test_compact_gemini_proposal_expands_only_matching_opening_receipt",
+      "existing": "evidence/feasibility/A/README.md",
+      "missing_control": null
+    },
+    "structured_output": {
+      "existing": "evidence/phase-11/gemini-recovery.md",
+      "missing_control": "Matched Gemini schema enabled/disabled with the same short no-tool prompt and request budget."
+    },
+    "timeout_and_cancellation": {
+      "corroboration": "tests/integration/test_recovery.py::test_cancellation_during_browser_rpc_reaps_the_worker",
+      "existing": "evidence/phase-12/reliability-recovery.md",
+      "missing_control": null
+    }
+  },
+  "sdk": "0.1.26",
+  "started_at": "2026-12-16T05:28:49.867901+00:00"
+}

@@ -1,0 +1,54 @@
+{
+  "SDK": "0.1.26",
+  "canonical_validation": {
+    "extra_content": "extra_forbidden",
+    "thoughtSignature": "extra_forbidden"
+  },
+  "conditions": {
+    "signed": {
+      "id_arguments_and_result_preserved": true,
+      "input_tokens": null,
+      "outbound_call_fields": [
+        "function",
+        "id",
+        "type"
+      ],
+      "represented_call_fields": [
+        "arguments",
+        "batch_index",
+        "depends_on",
+        "id",
+        "name",
+        "status"
+      ],
+      "signature_in_outbound_messages": false,
+      "simulated_response_count": 2
+    },
+    "unsigned": {
+      "id_arguments_and_result_preserved": true,
+      "input_tokens": null,
+      "outbound_call_fields": [
+        "function",
+        "id",
+        "type"
+      ],
+      "represented_call_fields": [
+        "arguments",
+        "batch_index",
+        "depends_on",
+        "id",
+        "name",
+        "status"
+      ],
+      "signature_in_outbound_messages": false,
+      "simulated_response_count": 2
+    }
+  },
+  "endpoint_base": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "mode": "actual OpenAI adapter with fake HTTP response",
+  "native_fixture_shape": [
+    "functionCall",
+    "thoughtSignature"
+  ],
+  "preset_adapter": "openai"
+}
