@@ -56,6 +56,8 @@ Read the [implementation plan](docs/planning/IMPLEMENTATION_PLAN.md), [architect
 | 17.1 | Record and validate the four-minute demonstration | P0 | 1.5 | 16.2. | NOT_STARTED | [Criteria](docs/planning/planning/PHASES_12_17.md#step-171--record-and-validate-the-four-minute-demonstration) | [Procedure](docs/planning/planning/PHASES_12_17.md#step-171--record-and-validate-the-four-minute-demonstration) | — | — | Pending execution | — | — | — |
 | 17.2 | Deliver community PR and DoraHacks BUIDL | P0 | 1 | 17.1, live event form, publication authorization. | NOT_STARTED | [Criteria](docs/planning/planning/PHASES_12_17.md#step-172--deliver-community-pr-and-dorahacks-buidl) | [Procedure](docs/planning/planning/PHASES_12_17.md#step-172--deliver-community-pr-and-dorahacks-buidl) | — | — | Pending execution | — | — | — |
 
+**Step 14.2 follow-up · Interactive terminal corruption resolved.** Offline pseudo-terminal checks covered SDK logging, worker output, transitions, resize and teardown. The operator's live witness passed read-only integrity checks. The terminal blocker is cleared for Step 15.1. Phase 15 remains unstarted. [Repair and verification](evidence/phase-14/README.md#live-terminal-corruption-repair)
+
 ## Setup checkpoint
 
 - Reviewed the four scope cases against the decision table in [acceptance criteria](docs/ACCEPTANCE_CRITERIA.md). Scope, planning references, tracker and setup inventory are available. Await entrant availability and model permission for the Phase 0 exit record.

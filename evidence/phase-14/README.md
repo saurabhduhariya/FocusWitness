@@ -138,3 +138,42 @@ unset GEMINI_API_KEY GROQ_API_KEY OPENAI_API_KEY
 The first combined run passed 52 checks and hit eight loopback socket permission failures in the workspace sandbox. The approved key-free retry passed **60 checks**, with four deselected, in 10.59 s. The standalone final-layout run passed **28 TUI checks**, with two browser tests deselected, in 4.11 s. The pseudo-terminal driver exited 0. Tests covered default denial, explicit consent, a simulated drafting failure, invalid corrections, advanced edits, and the immutable confirmation record. The comprehensive checkpoint and packaging remain pending for Phase 15.
 
 After the help-navigation adjustment, the four focused wizard checks passed in 0.74 s. Step 14.2 remains verified. Phase 15 is ready to start when authorized.
+
+## Live terminal corruption repair
+
+**Step 14.2 follow-up, December 16, 2026 IST.** The operator reported a corrupted live terminal on clean base `5034230`. A synthetic background investigation through the same curses driver reproduced the defect offline. The baseline PTY received five injected messages from OpenMinion logging and direct Python stdout/stderr. A terminal emulator showed log text in the live view and overwriting the footer and navigation in the result view even after the worker finished. The same reproduction after the repair emitted zero injected messages and exited 0.
+
+The CLI worker's `StringIO` only receives output written through the parser and CLI session. OpenMinion's `APIRuntime.from_config_path` calls `api/core/infrastructure.py:build_runtime_infrastructure`, which invokes `base/logging.py:configure_logging` in default mode. With an empty root logger, the SDK uses `basicConfig` to install a stderr handler at its configured level. With handlers present, it changes their levels, formatters and filters. Existing handlers can retain references to the original terminal streams. This accounts for the gateway, storage, SQLite and runtime messages. Separate direct-output paths include the SDK audit-sink failure fallback to `sys.stderr` and the Playwright driver's subprocess stderr, which uses the current Python stderr's file descriptor. The injected direct writes and driver-style stderr output model those paths. Fixture server processes, detached pytest and the readiness probe already use explicit output destinations.
+
+The physical display was changed behind ncurses' back. Unchanged signatures skipped refresh. On a changed signature, `erase` reset the window buffer, while ncurses' differential refresh still trusted its stale physical-screen model. The inspected layouts showed the overlap came from external output persisting in those cells. The repair leaves the layout intact. The interactive command suppresses raw logs and discards Python console output without replacing file descriptors 1 and 2. A temporary null root handler protects existing handler configuration. Streams, handler identity and logger levels are restored after cancellation and worker joins. Structured progress, failure reasons and evidence remain available. `clearok` forces a physical repaint at view, stage and size changes. Same-view updates retain differential refresh.
+
+Visual inspection used real PTY output decoded with the existing libvterm capture tool. At 120×36 exploration displayed its structured provider-request event. At 80×24 the resized verification view kept metrics, activity and keys in their own rows. The final verdict removed the earlier activity panel and kept navigation intact. At 54×22 the verdict wrapped inside its panel and the compact navigation stayed visible. The test used synthetic provider activity and stored verification data. [Verification capture](screens/terminal-isolation-verification-80.png) · [Verdict capture](screens/terminal-isolation-result-80.png)
+
+### Operator's manual live witness
+
+`focuswitness inspect --json "$MANUAL_RUN"` exited 0 through the existing manifest verifier. It reported recorded mode `live`, Gemini `gemini-3.5-flash-lite`, verdict `WITNESSED`, and test status `verified`. The candidate failed the designated final focus check three times and the reference passed three times. The original manifest SHA-256 was stable across inspection and the verifier accepted all listed file digests, including the standalone test and detached receipts. The manual run was read in place. Private bundle files and receipts remain local.
+
+### Verification and gate
+
+The changed implementation is in `src/focuswitness/tui/app.py` and `src/focuswitness/tui/terminal.py`. The PTY regression cases exercise consent, intent review, live activity, independent verification, results, cancellation, worker error and terminal mode restoration. They use the real CLI-to-worker path, installed SDK logging setup, retained stderr/stdout handlers, a child process writing to driver-style stderr, structured diagnostic and evidence events, and terminal resize signals. The harness checks the cursor/screen reset, physical clears, absence of old activity in the result repaint, and plain and JSON output after interactive exit. A separate exception check covers logging restoration. [PTY regression tests](../../tests/tui/test_terminal.py)
+
+Targeted commands used the existing local environments, with provider credentials removed. The browser checks used the existing sandboxed Chromium installation.
+
+```bash
+unset GEMINI_API_KEY GROQ_API_KEY OPENAI_API_KEY
+export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
+export FOCUSWITNESS_EXPORT_PYTHON="$PWD/.venv-export/bin/python"
+.venv/bin/python -m pytest -q --tb=short --show-capture=no tests/tui/test_terminal.py
+.venv/bin/python -m pytest -q tests/tui --tb=short --show-capture=no
+.venv/bin/python -m pytest -q --tb=short --show-capture=no tests/e2e/test_cli_offline.py tests/integration/test_gemini.py
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+git diff --check
+```
+
+The final PTY and logging regression pass returned 4 passed in 3.52 s, exit 0. The full TUI directory returned 34 passed in 51.11 s, exit 0, including the PTY cases and independent Chromium replay. The CLI and synthetic Gemini checks returned 41 passed in 176.19 s, exit 0, from the approved host run with Chromium sandboxing enabled. Two restricted attempts reported failures in browser cases and were interrupted with exit 130 after the successful host run. The full repository suite was left to the release gate.
+
+Ruff lint, Ruff format and Git whitespace checks exited 0. The archived Phase 12 and 13 evidence and bundled recording showed zero Git differences. The repair also updated `docs/TUI.md`, `docs/DECISIONS.md` and `PROGRESS.md`, and added the two synthetic screen captures above. Elapsed effort was approximately 12 minutes.
+
+The output boundary covers the supported interactive runtime and its configured subprocesses. A process writing directly to the controlling terminal or to inherited descriptors outside those launch paths could still disturb the terminal. The corrected code was verified offline. No hosted requests or benchmark trials were run for this repair. **GO for Step 15.1 entry.** Phase 15 remains unstarted.

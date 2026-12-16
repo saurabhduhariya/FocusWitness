@@ -103,3 +103,7 @@ Saved-run discovery inspects a bounded set of UUID directories in the configured
 ### Investigation wizard review
 
 The Rich wizard presents optional disclosure and draft-review callbacks from the existing CLI intent loop. Guided edits encode corrections for that loop. The advanced editor submits changed fields only, so displaying the draft does not resolve uncertain fields. Returning to input setup after disclosure cancels the pending run and starts a new consent flow on retry.
+
+### Interactive console ownership
+
+Step 14.2 reserves the curses screen for terminal rendering. The interactive command discards unstructured Python console output and suppresses SDK logging until all workspace workers exit. A temporary root handler keeps OpenMinion 0.1.26 from mutating existing log handlers. Curses retains the original terminal descriptors and the worker continues to send structured events through its existing queue and evidence interfaces. [Reproduction and checks](../evidence/phase-14/README.md#live-terminal-corruption-repair)

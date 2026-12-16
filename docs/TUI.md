@@ -45,4 +45,6 @@ For a recorded case with nonbundled builds, select **Replay with local builds** 
 
 The timeline displays the stages and measurements the active adapter emitted. An unavailable request-start, HTTP or token measurement stays unavailable. Late cancellation waits for bounded network or browser cleanup. If you already approved an export, review its final publication receipt to see whether the write completed.
 
+During an interactive session, raw SDK logs and worker console output are suppressed. The activity panel and sealed evidence still show the application's structured investigation events and failure reasons. The terminal repaints on screen changes and resize. Exit restores the console and logging configuration after the workspace workers finish. The plain dashboard and scripted CLI continue to use their usual output streams.
+
 [Phase 14 verification](../evidence/phase-14/README.md) · [Recorded bundle](../examples/recorded-run/README.md) · [Evaluation protocol](EVALUATION.md)

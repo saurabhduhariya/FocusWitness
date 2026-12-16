@@ -239,15 +239,11 @@ class Workspace:
             self.notice = "Cancellation requested. Waiting for worker cleanup…"
 
     def close(self) -> None:
-        if self.library_job:
-            self.library_job.cancelled.set()
-            self.library_job.thread.join()
-        if self.health_job:
-            self.health_job.cancelled.set()
-            self.health_job.thread.join()
-        if self.job:
-            self.cancel()
-            self.job.thread.join()
+        jobs = [job for job in (self.job, self.health_job, self.library_job) if job]
+        for job in jobs:
+            job.cancelled.set()
+        for job in jobs:
+            job.thread.join()
 
     def ask(self, title: str, submit: Callable[[str], None]) -> None:
         self.prompt = Prompt(title, submit)
@@ -1287,7 +1283,12 @@ def installed_sdk() -> str:
 
 
 def launch(session: _Session) -> int:
-    from focuswitness.tui.terminal import DASHBOARD_DESCRIPTION, dashboard_content, run_terminal
+    from focuswitness.tui.terminal import (
+        DASHBOARD_DESCRIPTION,
+        dashboard_content,
+        quiet_terminal,
+        run_terminal,
+    )
 
     workspace = Workspace(session.args)
     if (
@@ -1317,9 +1318,11 @@ def launch(session: _Session) -> int:
         )
         return 0
     try:
-        return curses.wrapper(run_terminal, workspace)
+        with quiet_terminal():
+            try:
+                return curses.wrapper(run_terminal, workspace)
+            finally:
+                workspace.close()
     except curses.error:
         session.err.write("Terminal initialization failed. Run focuswitness tui --plain.\n")
         return 7
-    finally:
-        workspace.close()

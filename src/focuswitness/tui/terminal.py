@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import curses
+import logging
+import os
+import sys
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 
 from rich import box
@@ -76,6 +80,31 @@ KEYS = {
 
 def key_for(raw: str | int) -> str | None:
     return KEYS.get(raw, raw if isinstance(raw, str) else None)
+
+
+@contextmanager
+def quiet_terminal():
+    """Suppress raw diagnostics for the lifetime of the interactive command."""
+    root = logging.getLogger()
+    sdk = logging.getLogger("openminion")
+    root_level, sdk_level = root.level, sdk.level
+    handlers, disabled = root.handlers, root.manager.disable
+
+    # Curses uses the C terminal descriptors. Keep those intact, while giving
+    # Python output (and Playwright's driver stderr) a non-terminal stream.
+    with open(os.devnull, "w", encoding="utf-8") as sink:
+        logging.disable(sys.maxsize)
+        # OpenMinion configures the root logger at bootstrap. Give it a handler
+        # so it neither creates a console handler nor reconfigures existing ones.
+        root.handlers = [logging.NullHandler()]
+        try:
+            with redirect_stdout(sink), redirect_stderr(sink):
+                yield
+        finally:
+            root.handlers = handlers
+            root.setLevel(root_level)
+            sdk.setLevel(sdk_level)
+            logging.disable(disabled)
 
 
 def dashboard_content(workspace: Workspace, width: int, *, highlight: bool = True):
@@ -306,13 +335,26 @@ def run_terminal(window, workspace: Workspace) -> int:
     window.bkgd(" ", palette.attributes())
     workspace.diagnostics()
     previous = None
+    previous_view = None
     while workspace.running:
         workspace.tick()
         height, columns = window.getmaxyx()
         margin = int(columns >= 50)
         rows = frame(workspace, max(1, columns - 1 - margin), height)
         signature = (height, columns, rows)
-        if previous != signature:
+        view = (
+            height,
+            columns,
+            workspace.screen,
+            workspace.setup_step,
+            workspace.prompt.title if workspace.prompt else None,
+            workspace.progress.state if workspace.screen == "live" else None,
+        )
+        if view != previous_view:
+            # Erase clears the window's cells. clearok also invalidates curses'
+            # model of the physical screen across screen changes and resizes.
+            window.clearok(True)
+        if view != previous_view or previous != signature:
             window.erase()
             for row, segments in enumerate(rows):
                 window.move(row, margin)
@@ -324,6 +366,7 @@ def run_terminal(window, workspace: Workspace) -> int:
                             break
             window.refresh()
             previous = signature
+            previous_view = view
         try:
             raw = window.get_wch()
         except KeyboardInterrupt:
@@ -331,6 +374,8 @@ def run_terminal(window, workspace: Workspace) -> int:
         except curses.error:
             continue
         else:
-            if key := key_for(raw):
+            if raw == curses.KEY_RESIZE:
+                previous_view = None
+            elif key := key_for(raw):
                 workspace.handle(key)
     return 0
