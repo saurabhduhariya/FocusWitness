@@ -35,7 +35,7 @@ Choose **New investigation** and pick a source.
 - **Open an existing case** reads a reviewed case JSON describing the complaint, build locations, and any supplied draft.
 - **Investigate your own application** asks for a complaint, a reviewed static candidate, an optional reference, and an optional entry document. The default entry is `index.html`. Press **F2** to insert the bundled complaint for editing. Build authorization uses the existing CLI rules.
 
-The consent screen shows the selected provider, data categories, reference isolation, and existing request and exploration limits. Choose **Authorize hosted requests** explicitly. If the case has no supplied draft, this permits the optional hosted extraction of the complaint. The reference build stays local.
+The consent screen shows the selected provider, data categories, reference isolation, and existing request and exploration limits. Choose **Authorize hosted requests** explicitly. If the case has no supplied draft, this permits the optional hosted extraction of the complaint. When drafting falls back to manual entry, the review shows the sanitized failure category and any HTTP status received. The reference build stays local.
 
 Read **Expected final focus** and **Reported incorrect focus** separately. The latter is part of the complaint. Use **Edit individual fields** for guided corrections or **View or edit advanced JSON** to change multiple fields together. Both editors use the same validation as the CLI. Select **Confirm expected behavior** to finalize the intent and begin exploration.
 
@@ -45,6 +45,8 @@ For a recorded case with nonbundled builds, select **Replay with local builds** 
 
 The timeline displays the stages and measurements the active adapter emitted. An unavailable request-start, HTTP or token measurement stays unavailable. Late cancellation waits for bounded network or browser cleanup. If you already approved an export, review its final publication receipt to see whether the write completed.
 
-During an interactive session, raw SDK logs and worker console output are suppressed. The activity panel and sealed evidence still show the application's structured investigation events and failure reasons. The terminal repaints on screen changes and resize. Exit restores the console and logging configuration after the workspace workers finish. The plain dashboard and scripted CLI continue to use their usual output streams.
+When the hosted provider becomes unavailable during exploration, the result is **INCONCLUSIVE**. The complaint remains unresolved, and any sealed evidence is still available to inspect.
+
+Interactive CLI jobs run in detached subprocesses. Their standard streams go to the null device, and the activity panel receives structured events over a private channel. Curses keeps control of the interactive terminal through screen changes, resize, and worker cleanup. The plain dashboard and scripted CLI continue to use their usual output streams.
 
 [Phase 14 verification](../evidence/phase-14/README.md) · [Recorded bundle](../examples/recorded-run/README.md) · [Evaluation protocol](EVALUATION.md)

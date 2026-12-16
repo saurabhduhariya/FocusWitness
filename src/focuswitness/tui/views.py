@@ -399,6 +399,11 @@ class RunView:
         style, description = VERDICTS.get(
             self.status, ("warn", "The sealed run ended at the displayed state.")
         )
+        if self.status == "INCONCLUSIVE" and state.last_reason == "provider-unavailable":
+            description = (
+                "The hosted provider was unavailable, so the investigation could not complete.\n"
+                "The complaint remains unresolved."
+            )
         lines = [
             text(self.status, style + ".bold"),
             text(description),

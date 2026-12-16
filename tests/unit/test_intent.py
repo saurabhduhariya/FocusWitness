@@ -201,4 +201,4 @@ def test_provider_error_offers_manual_entry_after_consent(tmp_path, monkeypatch)
         show=output.append,
     )
     assert confirmed is not None and confirmed.expected.subject.name == "Delta"
-    assert "Hosted extraction failed. Manual entry form." in output
+    assert "Hosted extraction failed (provider-unavailable). Manual entry form." in output

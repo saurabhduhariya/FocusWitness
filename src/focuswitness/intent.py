@@ -245,6 +245,7 @@ def confirm(
     show: Callable[[str], None] = print,
     cancel_event: Event | None = None,
     diagnostic_observer: Callable[[SdkDiagnostic], None] | None = None,
+    on_draft_failure: Callable[[str], None] | None = None,
     on_disclosure: Callable[[str, tuple[str, ...], tuple[str, ...], bool], None] | None = None,
     on_review: Callable[[IntentDraft, tuple[str, ...], str], None] | None = None,
 ) -> ConfirmedIntent | None:
@@ -291,6 +292,7 @@ def confirm(
             )
             if supplied_draft is None:
                 last_status = None
+                last_category = None
 
                 def record_wire(receipt: WireRequestCapture) -> None:
                     nonlocal last_status
@@ -299,23 +301,36 @@ def confirm(
                         event_type="intent.wire", payload=receipt.model_dump(mode="json")
                     )
 
+                def record_diagnostic(item: SdkDiagnostic) -> None:
+                    nonlocal last_category, last_status
+                    if item.category == "request-started":
+                        last_category, last_status = None, None
+                    else:
+                        last_category = item.category
+                    if diagnostic_observer is not None:
+                        diagnostic_observer(item)
+
                 try:
                     options = {}
                     if cancel_event is not None:
                         options["cancel_event"] = cancel_event
-                    if diagnostic_observer is not None:
-                        options["diagnostic_observer"] = diagnostic_observer
                     supplied_draft, selected_model = draft(
                         case.report,
                         profile,
                         authorized_models=models,
                         wire_observer=record_wire,
+                        diagnostic_observer=record_diagnostic,
                         **options,
                     )
-                except (SdkBoundaryError, ContractValidationError):
+                except (SdkBoundaryError, ContractValidationError) as exc:
                     if last_status == 429:
                         raise
-                    show("Hosted extraction failed. Manual entry form.")
+                    detail = last_category or exc.failure.code
+                    if last_status is not None:
+                        detail += f" · HTTP {last_status}"
+                    show(f"Hosted extraction failed ({detail}). Manual entry form.")
+                    if on_draft_failure is not None:
+                        on_draft_failure(detail)
                     supplied_draft = IntentDraft()
             if cancel_event is not None and cancel_event.is_set():
                 raise KeyboardInterrupt

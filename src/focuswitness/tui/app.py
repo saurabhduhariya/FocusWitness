@@ -91,12 +91,6 @@ class Prompt:
     example: Callable[[], str] | None = None
 
 
-class JobSession(_Session):
-    def see(self, message: str) -> None:
-        assert self.on_progress is not None
-        self.on_progress("message", message)
-
-
 @dataclass
 class Job:
     command: str
@@ -145,9 +139,37 @@ def read_run(source: Path) -> RunView:
         return RunView.read(source, verify_manifest(path))
 
 
+def execute_cli(job: Job, argv: list[str], draft: IntentDraft | None) -> CommandResult:
+    scratch = StringIO()
+    parser = build_parser(stdout=scratch, stderr=scratch)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit:
+        return CommandResult(2, "FAILED", "invalid-input")
+
+    class InteractiveSession(_Session):
+        def ask(self, prompt: str) -> str:
+            return job.ask(prompt)
+
+    return _execute(
+        InteractiveSession(
+            args,
+            scratch,
+            scratch,
+            scratch,
+            job.command,
+            cancel_event=job.cancelled,
+            on_run=lambda path: job.send("run", path),
+            on_progress=job.send,
+            supplied_draft=draft,
+        )
+    )
+
+
 class Workspace:
-    def __init__(self, options: argparse.Namespace):
+    def __init__(self, options: argparse.Namespace, *, isolated: bool = False):
         self.options = options
+        self.isolated = isolated
         self.screen = "dashboard"
         self.history: list[tuple[str, int, int]] = []
         self.selection = 0
@@ -168,7 +190,7 @@ class Workspace:
         self.next_mode = ""
         self.recorded_index = 0
         self.play_at: float | None = None
-        self.draft_failed = False
+        self.draft_failure = ""
         self.intake_preview = ""
         self.setup_step = ""
         self.disclosure: tuple | None = None
@@ -429,32 +451,15 @@ class Workspace:
         return True
 
     def cli(self, command: str, flags: list[str], *, draft=None) -> bool:
+        argv = [command, "--run-root", str(self.options.run_root), *flags]
+        run = execute_cli
+        if self.isolated:
+            from focuswitness.tui.worker import run_isolated_cli
+
+            run = run_isolated_cli
+
         def perform(job: Job):
-            scratch = StringIO()
-            parser = build_parser(stdout=scratch, stderr=scratch)
-            try:
-                args = parser.parse_args(
-                    [command, "--run-root", str(self.options.run_root), *flags]
-                )
-            except SystemExit:
-                return CommandResult(2, "FAILED", "invalid-input")
-
-            class InteractiveSession(JobSession):
-                def ask(self, prompt: str) -> str:
-                    return job.ask(prompt)
-
-            session = InteractiveSession(
-                args,
-                scratch,
-                scratch,
-                scratch,
-                command,
-                cancel_event=job.cancelled,
-                on_run=lambda path: job.send("run", path),
-                on_progress=job.send,
-                supplied_draft=draft,
-            )
-            result = _execute(session)
+            result = run(job, argv, draft)
             bundle = result.paths.get("bundle")
             return result, read_run(Path(bundle)) if command in (
                 "author",
@@ -530,7 +535,7 @@ class Workspace:
     def begin_progress(self, mode: str) -> None:
         self.next_mode = mode
         self.run_dir, self.event_count, self.progress = None, 0, Progress()
-        self.draft_failed = False
+        self.draft_failure = ""
         self.last_poll = 0.0
         self.intake_preview = ""
         self.setup_step = ""
@@ -609,9 +614,8 @@ class Workspace:
                         self.selection, self.offset = 0, 0
                     else:
                         self.ask(value, self.job.replies.put)
-                elif kind == "message":
-                    if value.startswith("Hosted extraction failed."):
-                        self.draft_failed = True
+                elif kind == "draft-failure":
+                    self.draft_failure = value
                 elif kind == "intake":
                     case, intake = value
                     candidate = intake.candidate.root or intake.candidate.url
@@ -1086,10 +1090,12 @@ class Workspace:
                 )
             if self.setup_step == "review" and self.intent_details:
                 review = intent_review(*self.intent_details)
-                if self.draft_failed:
+                if self.draft_failure:
                     return Group(
                         text(
-                            "Hosted drafting failed. Review or enter the fields manually.", "warn"
+                            f"Hosted drafting failed ({self.draft_failure}). "
+                            "Review or enter the fields manually.",
+                            "warn",
                         ),
                         review,
                     )
@@ -1286,16 +1292,15 @@ def launch(session: _Session) -> int:
     from focuswitness.tui.terminal import (
         DASHBOARD_DESCRIPTION,
         dashboard_content,
-        quiet_terminal,
         run_terminal,
     )
 
-    workspace = Workspace(session.args)
     if (
         session.args.plain
         or not (session.input_stream.isatty() and session.out.isatty())
         or not sys.stdout.isatty()
     ):
+        workspace = Workspace(session.args)
         workspace.diagnostics()
         assert workspace.health_job is not None
         workspace.health_job.thread.join()
@@ -1317,12 +1322,11 @@ def launch(session: _Session) -> int:
             )
         )
         return 0
+    workspace = Workspace(session.args, isolated=True)
     try:
-        with quiet_terminal():
-            try:
-                return curses.wrapper(run_terminal, workspace)
-            finally:
-                workspace.close()
+        return curses.wrapper(run_terminal, workspace)
     except curses.error:
         session.err.write("Terminal initialization failed. Run focuswitness tui --plain.\n")
         return 7
+    finally:
+        workspace.close()

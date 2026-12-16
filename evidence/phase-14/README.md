@@ -177,3 +177,31 @@ The final PTY and logging regression pass returned 4 passed in 3.52 s, exit 0. T
 Ruff lint, Ruff format and Git whitespace checks exited 0. The archived Phase 12 and 13 evidence and bundled recording showed zero Git differences. The repair also updated `docs/TUI.md`, `docs/DECISIONS.md` and `PROGRESS.md`, and added the two synthetic screen captures above. Elapsed effort was approximately 12 minutes.
 
 The output boundary covers the supported interactive runtime and its configured subprocesses. A process writing directly to the controlling terminal or to inherited descriptors outside those launch paths could still disturb the terminal. The corrected code was verified offline. No hosted requests or benchmark trials were run for this repair. **GO for Step 15.1 entry.** Phase 15 remains unstarted.
+
+## Descriptor-level terminal isolation
+
+**Step 14.2 follow-up, December 16, 2026 IST.** The Team Access Management run exposed the gap in `12a5e6d`. That commit replaced Python stream objects while leaving the terminal's file descriptors attached. Injecting a native stderr write and a subprocess write on inherited stdout reproduced the leak in the real PTY. The original incident has no raw terminal transcript for attributing individual writes.
+
+Interactive CLI jobs now start in separate sessions with stdin, stdout and stderr on the null device. The terminal process keeps its streams and logging configuration. A private socket carries trusted application progress, responses, cancellation and the final result. It is closed to inheritance by downstream browser and SDK processes. The CLI workflow still owns evidence, provider scope, cancellation and verification. The TUI's drafting review shows the sanitizer's diagnostic category and the receipt's HTTP status when available. The provider-unavailable verdict explicitly leaves the complaint unresolved.
+
+The original Team Access Management bundle passed read-only manifest verification before and after the work. It contains one HTTP 503 receipt for drafting, a human-confirmed intent, and one HTTP 503 receipt for exploration. It records `INCONCLUSIVE/provider-unavailable`. The manifest digest stayed stable, and verification accepted the six recorded payloads. No original bundle files or receipts were rewritten.
+
+An early test harness intercepted HTTP in the drafting interpreter alone. The existing multiprocessing spawn path for exploration escaped that intercept three times and received HTTP 400 from the Gemini endpoint using a dummy credential and the synthetic booking fixture. Those checks were stopped. The corrected harness installs the synthetic transport and a loopback-only DNS and socket guard in both interpreters before the SDK runs. The custom investigation and its credentials were excluded from all tests.
+
+### Verification
+
+The PTY has a real controlling terminal. The fixture checks the detached worker cannot open it and injects SDK logs, Python writes, native descriptor writes and inherited child output. It also checks worker error, cancellation, resize, restoration, and subsequent plain and JSON CLI output. The HTTP cases use actual OpenMinion, sandboxed Chromium and a synthetic HTTP transport. The HTTP 200 case sealed WITNESSED after seven HTTP 200 receipts, three candidate focus failures, and three reference passes. The HTTP 503 case showed `http-503 · HTTP 503`, accepted manual intent correction, and sealed `INCONCLUSIVE/provider-unavailable` after exactly one drafting and one exploration request. Both bundles passed manifest verification.
+
+```bash
+unset GEMINI_API_KEY GROQ_API_KEY OPENAI_API_KEY
+export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
+export FOCUSWITNESS_EXPORT_PYTHON="$PWD/.venv-export/bin/python"
+.venv/bin/python -m pytest -q --tb=short --show-capture=no tests/tui/test_terminal.py
+.venv/bin/python -m pytest -q --tb=short --show-capture=no -m 'not browser' tests/unit/test_intent.py tests/e2e/test_cli_author.py tests/tui/test_workspace.py
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+git diff --check
+```
+
+The final guarded PTY pass returned 5 passed in 60.54 s, exit 0. The affected offline CLI, intent and workspace pass returned 49 passed and 3 deselected in 9.37 s, exit 0. Lint, format and whitespace checks exited 0. Benchmark archives, the bundled recording and dependency files showed zero Git differences. The corrected runs made no hosted requests. The change adds `src/focuswitness/tui/worker.py`, updates interactive orchestration and status presentation, and extends intent and PTY tests. Elapsed effort was approximately 13 minutes. **GO for Step 15.1.** Phase 15 remains unstarted.

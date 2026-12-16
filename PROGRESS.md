@@ -58,6 +58,8 @@ Read the [implementation plan](docs/planning/IMPLEMENTATION_PLAN.md), [architect
 
 **Step 14.2 follow-up · Interactive terminal corruption resolved.** Offline pseudo-terminal checks covered SDK logging, worker output, transitions, resize and teardown. The operator's live witness passed read-only integrity checks. The terminal blocker is cleared for Step 15.1. Phase 15 remains unstarted. [Repair and verification](evidence/phase-14/README.md#live-terminal-corruption-repair)
 
+**Step 14.2 second follow-up · Detached interactive workers and provider outage messaging verified.** Native and inherited output are covered by the PTY tests. Guarded synthetic HTTP 200 and 503 flows passed, and the original Team Access Management bundle passed read-only verification. GO for Step 15.1. Phase 15 remains unstarted. [Verification and test harness correction](evidence/phase-14/README.md#descriptor-level-terminal-isolation)
+
 ## Setup checkpoint
 
 - Reviewed the four scope cases against the decision table in [acceptance criteria](docs/ACCEPTANCE_CRITERIA.md). Scope, planning references, tracker and setup inventory are available. Await entrant availability and model permission for the Phase 0 exit record.

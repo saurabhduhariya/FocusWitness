@@ -542,6 +542,9 @@ def _author(session: _Session) -> CommandResult:
                 options["diagnostic_observer"] = lambda item: session.on_progress(
                     "intent-diagnostic", item
                 )
+                options["on_draft_failure"] = lambda detail: session.on_progress(
+                    "draft-failure", detail
+                )
                 options["on_disclosure"] = lambda *details: session.on_progress(
                     "disclosure", (*details, args.max_provider_requests)
                 )

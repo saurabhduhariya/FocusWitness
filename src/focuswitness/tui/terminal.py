@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 import curses
-import logging
-import os
-import sys
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from io import StringIO
 
 from rich import box
@@ -80,31 +76,6 @@ KEYS = {
 
 def key_for(raw: str | int) -> str | None:
     return KEYS.get(raw, raw if isinstance(raw, str) else None)
-
-
-@contextmanager
-def quiet_terminal():
-    """Suppress raw diagnostics for the lifetime of the interactive command."""
-    root = logging.getLogger()
-    sdk = logging.getLogger("openminion")
-    root_level, sdk_level = root.level, sdk.level
-    handlers, disabled = root.handlers, root.manager.disable
-
-    # Curses uses the C terminal descriptors. Keep those intact, while giving
-    # Python output (and Playwright's driver stderr) a non-terminal stream.
-    with open(os.devnull, "w", encoding="utf-8") as sink:
-        logging.disable(sys.maxsize)
-        # OpenMinion configures the root logger at bootstrap. Give it a handler
-        # so it neither creates a console handler nor reconfigures existing ones.
-        root.handlers = [logging.NullHandler()]
-        try:
-            with redirect_stdout(sink), redirect_stderr(sink):
-                yield
-        finally:
-            root.handlers = handlers
-            root.setLevel(root_level)
-            sdk.setLevel(sdk_level)
-            logging.disable(disabled)
 
 
 def dashboard_content(workspace: Workspace, width: int, *, highlight: bool = True):

@@ -107,3 +107,7 @@ The Rich wizard presents optional disclosure and draft-review callbacks from the
 ### Interactive console ownership
 
 Step 14.2 reserves the curses screen for terminal rendering. The interactive command discards unstructured Python console output and suppresses SDK logging until all workspace workers exit. A temporary root handler keeps OpenMinion 0.1.26 from mutating existing log handlers. Curses retains the original terminal descriptors and the worker continues to send structured events through its existing queue and evidence interfaces. [Reproduction and checks](../evidence/phase-14/README.md#live-terminal-corruption-repair)
+
+### Detach interactive CLI workers from the terminal
+
+The second Step 14.2 repair replaces interactive Python stream swapping with a process boundary. Each interactive CLI job starts a new session with all three standard descriptors on the null device. A private socket carries application events, replies, cancellation and results. The terminal process no longer changes its logging configuration. This covers SDK output and output from nested workers that inherit their parent's descriptors. [Follow-up evidence](../evidence/phase-14/README.md#descriptor-level-terminal-isolation)
