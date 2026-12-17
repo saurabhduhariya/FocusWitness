@@ -19,7 +19,7 @@ Follow the [judge installation card](docs/JUDGE_SETUP.md) for the locked applica
 
 In the terminal workspace, choose **Quick-start demonstration**. The synthetic bundled recording shows the booking regression. Fresh verification reruns the browser and detached tests locally without contacting a model. The same test fails at the final focus assertion on the candidate and passes on the reference, including after the booking rows are reordered. [Run the standalone test yourself](docs/JUDGE_SETUP.md#run-the-unchanged-standalone-test-yourself) · [Terminal walkthrough](docs/TUI.md)
 
-The four-minute video URL is pending final recording.
+The [four-minute storyboard](docs/DEMO.md) is ready. The final video URL is pending recording.
 
 ## From complaint to certified test
 
@@ -55,6 +55,6 @@ FocusWitness supports reviewed, explicitly authorized local static builds and on
 
 - **Judges and operators** · [Install and reproduce](docs/JUDGE_SETUP.md) · [Terminal workspace](docs/TUI.md) · [Security and privacy](SECURITY.md)
 - **Maintainers** · [Architecture](docs/ARCHITECTURE.md) · [Fixture provenance](docs/FIXTURES.md) · [Requirements and progress](PROGRESS.md)
-- **Evidence and history** · [Distribution qualification](evidence/phase-15/README.md) · [Historical planning](docs/planning/README.md)
+- **Release and history** · [Status](STATUS.md) · [Release candidate](RELEASE.md) · [Verification evidence](evidence/phase-16/README.md) · [Historical planning](docs/planning/README.md)
 
 Created by [Saurabh Prajapat](https://github.com/saurabhduhariya) for Cortensor Hackathon #5. [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)

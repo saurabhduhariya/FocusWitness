@@ -119,3 +119,8 @@ Step 15.1 uses `0.1.0rc1` as the initial release candidate after the `0.0.0` dev
 The effective judge path uses the packaged `recorded-run` alias outside the checkout and discovers the reference fixture port from the installed server's output. It uses the current verified Gemini profile only for separately authorized future hosted runs. The original DELIVERY card's Groq-primary example and fixed reference port are historical plan details. The Ubuntu 24.04 host check remains a hosted release gate distinct from local Garuda verification. [Judge command card](JUDGE_SETUP.md) · [Step 15.1 receipt](../evidence/phase-15/step-15.1.md)
 
 Step 15.2 runs browser checks serially and supplies the same browser cache to the application and detached interpreters. The hosted render-test repair makes the existing test launchers honor that configured cache. A hosted push on the dedicated candidate branch qualified the exact SHA that the proposed RC tag will target. [Hosted qualification](../evidence/phase-15/step-15.2.md#hosted-pass-and-candidate-approval)
+
+
+## Phase 16 candidate and provenance
+
+The judge path now separates the bundled synthetic booking recording, fresh deterministic verification and the supplementary genuine Team Access Management run. The manual run's projection comes from local read-only seal verification. It remains outside the frozen evaluation denominators. Phase 16 uses the same application code and locks as Phase 15 and sends its exact documentation candidate through the same Ubuntu workflow. The community registry entry follows the current per-app template. [Phase 16 evidence](../evidence/phase-16/README.md)
