@@ -54,3 +54,11 @@ trace.zip
 # Personal Markdown notes and drafts
 *.local.md
 /NOTES.local/
+
+# Local editor, recording, submission and wheel output
+.vscode/
+.idea/
+/recordings/
+/submission.local/
+Thumbs.db
+*.whl

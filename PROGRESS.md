@@ -123,3 +123,7 @@ Read the [implementation plan](docs/planning/IMPLEMENTATION_PLAN.md), [architect
 - The separately approved Gemini retry passed with `NEEDS_CLARIFICATION/ambiguous-subject`. Four HTTP 200 requests used 10,505 tokens. The actual observation contained two matches, and the sealed result had no opening prefix, generated test, detached check, or publication artifact. [Abstention receipt](evidence/phase-11/gemini-live-abstention-03.json)
 
 - Phase 11 is **GO for Phase 12**. The one final complete key-free checkpoint passed 657 tests with 16 live cases deselected. The live booking receipt remains valid, and the synthetic Gemini booking run produced identical certified bytes. The recovery report reconciles the earlier live gates and records the remaining historical scenario gaps. [Final verification](evidence/phase-11/gemini-recovery.md#final-offline-checkpoint-and-decision)
+
+## Phase 16 presentation follow-up
+
+Steps 16.1 and 16.2 received a presentation-only follow-up covering the flagship README, editable diagrams and exports, reviewed captures, an example outside the frozen corpus, and release hygiene. The [presentation receipt](evidence/phase-16/presentation-polish.md) records the starting state, publication decision and verification. Phase 17 remains unstarted.

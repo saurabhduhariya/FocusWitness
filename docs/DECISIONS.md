@@ -124,3 +124,7 @@ Step 15.2 runs browser checks serially and supplies the same browser cache to th
 ## Phase 16 candidate and provenance
 
 The judge path now separates the bundled synthetic booking recording, fresh deterministic verification and the supplementary genuine Team Access Management run. The manual run's projection comes from local read-only seal verification. It remains outside the frozen evaluation denominators. Phase 16 uses the same application code and locks as Phase 15 and sends its exact documentation candidate through the same Ubuntu workflow. The community registry entry follows the current per-app template. [Phase 16 evidence](../evidence/phase-16/README.md)
+
+## Phase 16 presentation follow-up
+
+Keep the private development history and the frozen evidence intact. Use the archived booking comparison as the README hero and identify the genuine Team Access Management pipeline separately. Include the original static Team Access Management builds after matching their tree hashes to the saved run. The case paths are now usable from the checkout and remain outside the frozen corpus. Record the privacy trade-off before any public-source decision. [Presentation receipt](../evidence/phase-16/presentation-polish.md)

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "case_id": "team-permissions",
+  "report": "When I navigate to the Finance team's Manage access button using the keyboard, press Enter to open the Team permissions dialog and dismiss it with Escape, keyboard focus incorrectly returns to Engineering's Manage access button. Focus should return to Finance's Manage access button.",
+  "candidate": {
+    "root": "examples/team-permissions/candidate",
+    "entry": "index.html"
+  },
+  "reference": {
+    "root": "examples/team-permissions/reference",
+    "entry": "index.html"
+  },
+  "draft": {
+    "subject": {
+      "kind": "group_name",
+      "name": "Finance"
+    },
+    "trigger_name": "Manage access",
+    "activation": "Enter",
+    "dialog_name": "Team permissions",
+    "dismissal": "escape",
+    "return_rule": "invoker",
+    "reported_wrong": {
+      "role": "button",
+      "name": "Manage access",
+      "anchor": {
+        "kind": "group_name",
+        "name": "Engineering"
+      }
+    }
+  }
+}

@@ -16,8 +16,8 @@ The [manual evidence](../evidence/phase-16/team-permissions.md) verifies Finance
 ## Reviewed captures
 
 - [Terminal dashboard](../evidence/phase-14/screens/dashboard-refined-120.png) shows the offline demonstration entry.
-- [Bundled booking comparison](../evidence/phase-14/screens/comparison-120.png) shows the archived candidate and reference.
-- [Team Access Management pipeline](assets/team-permissions-live.webp) is the genuine operator screenshot. A matching final-result screenshot is optional. Supply that capture for the verified run if it should appear in the gallery, and redact private identifiers before sharing it.
+- [Bundled booking comparison](assets/booking-comparison.png) shows the archived candidate and reference.
+- [Team Access Management pipeline](assets/team-permissions-live.webp) is the genuine operator screenshot. The matching final-result screenshot for the successful Team Access Management run is pending. Copy the original capture to `docs/assets/team-permissions-witness.png` for review of identifiers and metadata before adding it to the gallery.
 
 [Judge installation and detached pytest commands](JUDGE_SETUP.md) · [Evaluation](EVALUATION.md) · [SDK finding](../WHAT_WE_LEARNED.md#gemini-function-call-history-needs-a-provider-metadata-boundary) · [Release](../RELEASE.md) · [Source repository](https://github.com/saurabhduhariya/FocusWitness)
 

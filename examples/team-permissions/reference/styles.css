@@ -1,0 +1,52 @@
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    font-family: system-ui, sans-serif;
+    background: #f1f5f9;
+    color: #0f172a;
+    max-width: 850px;
+    margin: 40px auto;
+    padding: 24px;
+}
+
+h1 {
+    font-size: 30px;
+}
+
+section {
+    background: white;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 24px;
+    margin: 16px 0;
+}
+
+button {
+    background: #1e293b;
+    color: white;
+    border: 0;
+    padding: 12px 18px;
+    margin: 4px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+button:focus,
+button:focus-visible {
+    outline: 4px solid #2563eb;
+    outline-offset: 4px;
+}
+
+dialog {
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 32px;
+    min-width: 320px;
+}
+
+dialog::backdrop {
+    background: rgba(15, 23, 42, 0.6);
+}
