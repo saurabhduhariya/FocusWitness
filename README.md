@@ -6,20 +6,34 @@ FocusWitness is an OpenMinion-powered keyboard accessibility regression testing 
 
 ![Python 3.11](https://img.shields.io/badge/Python-3.11-356d9c) ![OpenMinion 0.1.26](https://img.shields.io/badge/OpenMinion-0.1.26-6550a3) [![MIT license](https://img.shields.io/badge/license-MIT-31735b)](LICENSE) [![Qualified version 0.1.0rc1](https://img.shields.io/badge/qualified-0.1.0rc1-31735b)](RELEASE.md)
 
-![FocusWitness booking comparison with WITNESSED verdict. The candidate returns focus to Alpha's Edit button and the reference returns it to Delta's Edit button.](docs/assets/booking-comparison.png)
-
-*Certified booking comparison in the terminal workspace, viewed from the bundled synthetic recording.*
-
-| Verified result | What was counted |
-| --- | --- |
-| **729 offline tests passed** | Phase 16 qualification on Ubuntu 24.04. [Exact qualification receipt](evidence/phase-16/step-16.2.md) |
-| **20 correct dispositions in 24 attempts** | Previously exposed reliability follow-up. [Frozen results](#evaluation) |
-| **0 false witnesses in 12 negative attempts** | Negative subset of that follow-up. [Scoring and limits](docs/EVALUATION.md#reliability-v2-follow-up) |
-| **3 candidate focus failures and 3 reference passes** | Detached certification of one identical test in the separate live Team Access Management scenario. [Run projection](evidence/phase-16/team-permissions.json) |
+![Bundled synthetic booking recording with a WITNESSED verdict. The candidate returns focus to Alpha's Edit button and the reference returns it to Delta's Edit button.](docs/assets/booking-comparison.png)
 
 ## Contents
 
-[Problem](#the-problem) · [Workflow and features](#what-focuswitness-does) · [Demo](#demo) · [Architecture](#system-architecture) · [OpenMinion](#openminion-integration) · [Stack](#technology-stack) · [Installation](#installation) · [Key-free quick start](#quick-start-without-an-api-key) · [Live investigation](#live-investigation) · [Custom example](#team-access-management-example) · [Generated test](#generated-regression-test) · [Evidence](#verdicts-and-evidence) · [Evaluation](#evaluation) · [SDK findings](#sdk-engineering-findings) · [Security](#security-and-privacy) · [Testing](#testing-and-reproducibility) · [Repository](#repository-structure) · [Scope](#limitations-and-roadmap) · [Docs](#documentation-and-contribution) · [Author](#author-and-license)
+- **Overview**
+  - [The problem](#the-problem)
+  - [What FocusWitness does](#what-focuswitness-does)
+  - [Demo](#demo)
+  - [System architecture](#system-architecture)
+  - [OpenMinion integration](#openminion-integration)
+  - [Technology stack](#technology-stack)
+- **Run FocusWitness**
+  - [Installation](#installation)
+  - [Quick start without an API key](#quick-start-without-an-api-key)
+  - [Live investigation](#live-investigation)
+  - [Team Access Management example](#team-access-management-example)
+- **Results and engineering**
+  - [Generated regression test](#generated-regression-test)
+  - [Verdicts and evidence](#verdicts-and-evidence)
+  - [Evaluation](#evaluation)
+  - [SDK engineering findings](#sdk-engineering-findings)
+  - [Security and privacy](#security-and-privacy)
+  - [Testing and reproducibility](#testing-and-reproducibility)
+- **Project information**
+  - [Repository structure](#repository-structure)
+  - [Limitations and roadmap](#limitations-and-roadmap)
+  - [Documentation and contribution](#documentation-and-contribution)
+  - [Author and license](#author-and-license)
 
 ## The problem
 
