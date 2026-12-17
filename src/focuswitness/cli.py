@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
 import re
 import sys
 import time
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
-from importlib import metadata
+from importlib import metadata, resources
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -48,6 +49,12 @@ _DESCRIPTIONS = {
     "tui": "Open the FocusWitness terminal workspace",
 }
 _UNSAFE_PATH = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+_PACKAGE_RESOURCES = (
+    "resources/cli-assets.zip",
+    "resources/requirements-export.lock",
+    "templates/test_focus.py.tmpl",
+    "tui/evaluation.json",
+)
 _CHROMIUM_PROBE = """
 from playwright.sync_api import sync_playwright
 with sync_playwright() as playwright:
@@ -125,6 +132,9 @@ def build_parser(
         description="Verify keyboard focus regressions.",
         out_stream=stdout,
         err_stream=stderr,
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {metadata.version('focuswitness')}"
     )
 
     def common(target, *, inherited=False):
@@ -618,14 +628,30 @@ def _doctor(session: _Session) -> CommandResult:
     )
     if args.live and args.profile is None and args.provider is None:
         raise ContractValidationError("--live requires --provider or --profile", stage="intake")
+    machine = platform.machine()
+    supported_platform = sys.platform == "linux" and machine == "x86_64"
     components = {
-        "python": {"version": sys.version.split()[0], "ok": sys.version_info[:2] == (3, 11)}
+        "python": {"version": sys.version.split()[0], "ok": sys.version_info[:2] == (3, 11)},
+        "platform": {
+            "system": sys.platform,
+            "machine": machine,
+            "ok": supported_platform,
+            "remedy": None if supported_platform else "Use Ubuntu 24.04 LTS on Linux x86-64",
+        },
+    }
+    package = resources.files("focuswitness")
+    missing = [path for path in _PACKAGE_RESOURCES if not package.joinpath(path).is_file()]
+    components["package_resources"] = {
+        "ok": not missing,
+        "missing": missing,
+        "remedy": "Reinstall FocusWitness from the verified wheel" if missing else None,
     }
     for package, pinned in (
         ("focuswitness", None),
         ("pydantic", None),
         ("playwright", "1.66.0"),
         ("openminion", "0.1.26"),
+        ("rich", "15.0.0"),
     ):
         try:
             current = metadata.version(package)

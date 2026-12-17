@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "focuswitness"
-version = "0.0.0"
-description = "Development foundation for keyboard accessibility regression tests"
+version = "0.1.0rc1"
+description = "Independently verify keyboard focus regressions and export standalone Playwright tests"
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 license = "MIT"
@@ -21,6 +21,10 @@ dependencies = [
 focuswitness = "focuswitness.cli:main"
 
 [dependency-groups]
+build = [
+    "setuptools==80.9.0",
+    "wheel==0.45.1",
+]
 dev = [
     "pytest>=8,<10",
     "ruff>=0.11,<1",

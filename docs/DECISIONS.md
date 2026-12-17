@@ -111,3 +111,9 @@ Step 14.2 reserves the curses screen for terminal rendering. The interactive com
 ### Detach interactive CLI workers from the terminal
 
 The second Step 14.2 repair replaces interactive Python stream swapping with a process boundary. Each interactive CLI job starts a new session with all three standard descriptors on the null device. A private socket carries application events, replies, cancellation and results. The terminal process no longer changes its logging configuration. This covers SDK output and output from nested workers that inherit their parent's descriptors. [Follow-up evidence](../evidence/phase-14/README.md#descriptor-level-terminal-isolation)
+
+## Phase 15 release tooling and judge workflow
+
+Step 15.1 uses `0.1.0rc1` as the initial release candidate after the `0.0.0` development version. The new `requirements.lock` is the hashed export of the existing uv resolution with the already pinned build backend added as a build group. Runtime and detached dependency versions remain at the verified baseline. Linux x86-64 wheels, checksum-verified uv 0.13.14 and managed CPython 3.11.18 support a user-local installation. Both virtual environments use the same interpreter build and browser revision.
+
+The effective judge path uses the packaged `recorded-run` alias outside the checkout and discovers the reference fixture port from the installed server's output. It uses the current verified Gemini profile only for separately authorized future hosted runs. The original DELIVERY card's Groq-primary example and fixed reference port are historical plan details. The Ubuntu 24.04 host check remains a hosted release gate distinct from local Garuda verification. [Judge command card](JUDGE_SETUP.md) · [Step 15.1 receipt](../evidence/phase-15/step-15.1.md)

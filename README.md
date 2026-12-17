@@ -6,6 +6,8 @@ FocusWitness turns keyboard accessibility complaints into independently checked 
 
 This checkout includes live authoring, offline replay and approved local publication for reviewed static builds. See the [progress tracker](PROGRESS.md) for the live and release gates.
 
+For a fresh Ubuntu 24.04 x86-64 installation, follow the [judge command card](docs/JUDGE_SETUP.md) for the checksum-verified Python bootstrap, wheel, browser and detached offline tests.
+
 ## Development setup
 
 Use Linux x86-64, Git and uv. The judge baseline is Ubuntu 24.04. Garuda uses Playwright's Ubuntu fallback browser build. The exact Python version is in [.python-version](.python-version) and dependencies are in [uv.lock](uv.lock).

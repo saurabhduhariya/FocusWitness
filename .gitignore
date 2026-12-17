@@ -50,3 +50,7 @@ trace.zip
 .aws/
 .codex/
 .DS_Store
+
+# Personal Markdown notes and drafts
+*.local.md
+/NOTES.local/
