@@ -4,7 +4,7 @@ Use a normal, unprivileged Linux x86-64 session. The release target is Ubuntu 24
 
 ## Acquire Python and build the wheel
 
-From the checkout root in Bash, run the following as a normal user. The versioned uv archive and [published checksum](https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-unknown-linux-gnu.tar.gz.sha256) pin uv 0.13.14 and its managed CPython 3.11.18 download. uv is an installation tool. The [Phase 15 evidence](../evidence/phase-15/README.md) records the status of the fresh hosted acquisition check.
+From the checkout root in Bash, run the following as a normal user. The versioned uv archive and [published checksum](https://github.com/astral-sh/uv/releases/download/0.13.14/uv-x86_64-unknown-linux-gnu.tar.gz.sha256) pin uv 0.13.14 and its managed CPython 3.11.18 download. uv is an installation tool. The fresh hosted acquisition and sandboxed Ubuntu execution passed in [Phase 15](../evidence/phase-15/step-15.2.md#hosted-pass-and-candidate-approval).
 
 ```bash
 repo="$PWD"
@@ -109,7 +109,7 @@ Expect candidate exit 1 at `raise FocusReturnMismatch(expected, actual)` in `tes
 
 ## Optional hosted use after offline verification
 
-The qualified hosted path is Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) through OpenMinion 0.1.26. Set `GEMINI_API_KEY` privately for an eligible free-tier project and use `"$app" author "$repo/examples/booking.json" --provider gemini --max-provider-requests 8` for authorized synthetic data. Review and approve hosted data disclosure and confirm the intent when prompted. `examples/gemini.json` is the corresponding profile. Groq GPT-OSS 120B is an explicitly selected alternative. Gemini can return HTTP 503 during high demand. The Team Access Management investigation remained inconclusive during such an outage. [Gemini qualification](../evidence/phase-11/gemini-recovery.md) · [Provider outage evidence](../evidence/phase-14/README.md#descriptor-level-terminal-isolation)
+The qualified hosted path is Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) through OpenMinion 0.1.26. Set `GEMINI_API_KEY` privately for an eligible free-tier project and use `"$app" author "$repo/examples/booking.json" --provider gemini --max-provider-requests 8` for authorized synthetic data. Review and approve hosted data disclosure and confirm the intent when prompted. `examples/gemini.json` is the corresponding profile. Groq GPT-OSS 120B is an explicitly selected alternative. Gemini can return HTTP 503 during high demand. Earlier Team Access Management attempts ended inconclusive during provider outages. A later manual run verified the Finance focus regression with a supplied draft. [Manual live evidence](../evidence/phase-16/team-permissions.md) [Gemini qualification](../evidence/phase-11/gemini-recovery.md) · [Provider outage evidence](../evidence/phase-14/README.md#descriptor-level-terminal-isolation)
 
 ## Lock maintenance
 

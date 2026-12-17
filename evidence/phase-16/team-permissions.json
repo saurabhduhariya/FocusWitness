@@ -1,0 +1,543 @@
+{
+  "scenario": "Additional manually authored live scenario outside the frozen evaluation corpus.",
+  "case": "team-permissions",
+  "source_manifest_sha256": "f0c70dfa1671b93c0c8db5573cd0cc9718859c9e2a50d01a3ce7f10e244fcbc1",
+  "source_manifest_payloads_verified": 13,
+  "run_id_prefix": "461b949d",
+  "started_utc": "2026-12-17T04:35:00.635331Z",
+  "finished_utc": "2026-12-17T04:35:53.938132Z",
+  "mode": "live",
+  "versions": {
+    "chromium": null,
+    "focuswitness": "0.0.0",
+    "openminion": "0.1.26",
+    "playwright": "1.66.0",
+    "pydantic": "2.14.4",
+    "pytest": "9.2.0",
+    "python": "3.11.18"
+  },
+  "provider": "gemini-3.5-flash-lite",
+  "intent": {
+    "activation": "Enter",
+    "alternative": null,
+    "confirmed_at": "2026-12-17T04:35:04.419017Z",
+    "dialog_name": "Team permissions",
+    "dismiss_name": null,
+    "dismissal": "escape",
+    "reported_wrong": {
+      "anchor": {
+        "kind": "group_name",
+        "name": "Engineering"
+      },
+      "name": "Manage access",
+      "role": "button"
+    },
+    "return_rule": "invoker",
+    "subject": {
+      "kind": "group_name",
+      "name": "Finance"
+    },
+    "trigger_name": "Manage access"
+  },
+  "intent_sha256": "09d973b07351f5d9d28d2b406212c2e93574a20d72fe96b476ded9e837deab2d",
+  "plan_sha256": "cd30f3042fce6e56533c1f068fbb875ba7a5f2daf97157c282ccedf53b8198a7",
+  "semantic_plan": {
+    "activate": "Enter",
+    "before": [
+      {
+        "key": null,
+        "op": "tab_until",
+        "target": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Finance"
+          },
+          "name": "Manage access",
+          "role": "button"
+        }
+      }
+    ],
+    "dialog_name": "Team permissions",
+    "dismiss": "Escape",
+    "inside": [],
+    "subject_proof": "heading_exact_subject",
+    "trigger": {
+      "anchor": {
+        "kind": "group_name",
+        "name": "Finance"
+      },
+      "name": "Manage access",
+      "role": "button"
+    }
+  },
+  "open_observation": {
+    "dialog": "Team permissions",
+    "stage": "open",
+    "inside_dialog": true,
+    "subject_binding": {
+      "kind": "heading_exact_subject",
+      "observed_name": "Finance",
+      "subject": "Finance"
+    }
+  },
+  "guarded_prefix_physical_keys": 6,
+  "plan_validated_elapsed_ms": 28361,
+  "provider_request_starts": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "provider_responses": [
+    {
+      "request_index": 1,
+      "http_status": 200,
+      "prompt_tokens": 2602,
+      "completion_tokens": 10,
+      "thinking_tokens": 0
+    },
+    {
+      "request_index": 2,
+      "http_status": 200,
+      "prompt_tokens": 633,
+      "completion_tokens": 98,
+      "thinking_tokens": 0
+    },
+    {
+      "request_index": 3,
+      "http_status": 200,
+      "prompt_tokens": 4106,
+      "completion_tokens": 26,
+      "thinking_tokens": 0
+    },
+    {
+      "request_index": 4,
+      "http_status": 200,
+      "prompt_tokens": 4489,
+      "completion_tokens": 35,
+      "thinking_tokens": 0
+    },
+    {
+      "request_index": 5,
+      "http_status": 200,
+      "prompt_tokens": 4681,
+      "completion_tokens": 140,
+      "thinking_tokens": 0
+    },
+    {
+      "request_index": 6,
+      "http_status": 200,
+      "prompt_tokens": 3435,
+      "completion_tokens": 76,
+      "thinking_tokens": 0
+    }
+  ],
+  "completed_tools": [
+    "describe_controls",
+    "describe_controls",
+    "try_path"
+  ],
+  "verdict": "WITNESSED",
+  "reason": "candidate-only-failure",
+  "builds": {
+    "candidate": {
+      "tree_hash": "2e0161e8e1babfd8d5f7a12ccffe79d3b6bedd742b695dd2d2cb29c8d041371e",
+      "trace": [
+        {
+          "stage": "initial",
+          "key": null,
+          "active": "body",
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": null,
+            "name": "Refresh teams",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Engineering"
+            },
+            "name": "View members",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Engineering"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Finance"
+            },
+            "name": "View members",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Finance"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "activate",
+          "key": "Enter",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Finance"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "open",
+          "key": null,
+          "active": {
+            "anchor": {
+              "kind": "dialog_name",
+              "name": "Team permissions"
+            },
+            "name": "Close",
+            "role": "button"
+          },
+          "visible_dialog": "Team permissions",
+          "inside": true
+        },
+        {
+          "stage": "dismiss",
+          "key": "Escape",
+          "active": {
+            "anchor": {
+              "kind": "dialog_name",
+              "name": "Team permissions"
+            },
+            "name": "Close",
+            "role": "button"
+          },
+          "visible_dialog": "Team permissions",
+          "inside": true
+        },
+        {
+          "stage": "closed",
+          "key": null,
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Engineering"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "final",
+          "key": null,
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Engineering"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        }
+      ],
+      "verifier": {
+        "actual": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Engineering"
+          },
+          "name": "Manage access",
+          "role": "button"
+        },
+        "expected": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Finance"
+          },
+          "name": "Manage access",
+          "role": "button"
+        },
+        "stage": "final",
+        "status": "FOCUS_MISMATCH",
+        "reason": "wrong-focus"
+      },
+      "detached_trials": [
+        {
+          "trial": 1,
+          "stage": "final",
+          "outcome": "focus-fail",
+          "rc": 1,
+          "diagnostic": "wrong-focus",
+          "file_hash": "605a480e39981515f63ad0a8a09065305a510a238d18af0a2f809c83c737ad60"
+        },
+        {
+          "trial": 2,
+          "stage": "final",
+          "outcome": "focus-fail",
+          "rc": 1,
+          "diagnostic": "wrong-focus",
+          "file_hash": "605a480e39981515f63ad0a8a09065305a510a238d18af0a2f809c83c737ad60"
+        },
+        {
+          "trial": 3,
+          "stage": "final",
+          "outcome": "focus-fail",
+          "rc": 1,
+          "diagnostic": "wrong-focus",
+          "file_hash": "605a480e39981515f63ad0a8a09065305a510a238d18af0a2f809c83c737ad60"
+        }
+      ]
+    },
+    "reference": {
+      "tree_hash": "54af2eba1cd0821c3bf7ae7884974072df9baadb987a28fb1d782fcaff9637c2",
+      "trace": [
+        {
+          "stage": "initial",
+          "key": null,
+          "active": "body",
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": null,
+            "name": "Refresh teams",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Engineering"
+            },
+            "name": "View members",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Engineering"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Finance"
+            },
+            "name": "View members",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "navigate",
+          "key": "Tab",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Finance"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "activate",
+          "key": "Enter",
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Finance"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "open",
+          "key": null,
+          "active": {
+            "anchor": {
+              "kind": "dialog_name",
+              "name": "Team permissions"
+            },
+            "name": "Close",
+            "role": "button"
+          },
+          "visible_dialog": "Team permissions",
+          "inside": true
+        },
+        {
+          "stage": "dismiss",
+          "key": "Escape",
+          "active": {
+            "anchor": {
+              "kind": "dialog_name",
+              "name": "Team permissions"
+            },
+            "name": "Close",
+            "role": "button"
+          },
+          "visible_dialog": "Team permissions",
+          "inside": true
+        },
+        {
+          "stage": "closed",
+          "key": null,
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Finance"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        },
+        {
+          "stage": "final",
+          "key": null,
+          "active": {
+            "anchor": {
+              "kind": "group_name",
+              "name": "Finance"
+            },
+            "name": "Manage access",
+            "role": "button"
+          },
+          "visible_dialog": null,
+          "inside": false
+        }
+      ],
+      "verifier": {
+        "actual": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Finance"
+          },
+          "name": "Manage access",
+          "role": "button"
+        },
+        "expected": {
+          "anchor": {
+            "kind": "group_name",
+            "name": "Finance"
+          },
+          "name": "Manage access",
+          "role": "button"
+        },
+        "stage": "final",
+        "status": "PASS",
+        "reason": "focus-restored"
+      },
+      "detached_trials": [
+        {
+          "trial": 1,
+          "stage": "final",
+          "outcome": "pass",
+          "rc": 0,
+          "diagnostic": "ok",
+          "file_hash": "605a480e39981515f63ad0a8a09065305a510a238d18af0a2f809c83c737ad60"
+        },
+        {
+          "trial": 2,
+          "stage": "final",
+          "outcome": "pass",
+          "rc": 0,
+          "diagnostic": "ok",
+          "file_hash": "605a480e39981515f63ad0a8a09065305a510a238d18af0a2f809c83c737ad60"
+        },
+        {
+          "trial": 3,
+          "stage": "final",
+          "outcome": "pass",
+          "rc": 0,
+          "diagnostic": "ok",
+          "file_hash": "605a480e39981515f63ad0a8a09065305a510a238d18af0a2f809c83c737ad60"
+        }
+      ]
+    }
+  },
+  "test_sha256": "605a480e39981515f63ad0a8a09065305a510a238d18af0a2f809c83c737ad60",
+  "assertion": {
+    "assertion_site": "focus-return-v1",
+    "assertion_line": 785
+  }
+}

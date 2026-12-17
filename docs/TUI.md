@@ -1,11 +1,9 @@
 # FocusWitness terminal workspace
 
-From the project root with the locked environment and Linux terminal:
+Complete the [judge installation card](JUDGE_SETUP.md) and use the same shell with its configured browser cache, detached interpreter and `app` path.
 
 ```bash
-export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
-export FOCUSWITNESS_EXPORT_PYTHON="$PWD/.venv-export/bin/python"
-.venv/bin/focuswitness tui
+"$app" tui
 ```
 
 The dashboard runs local diagnostics in the background. Opening it requires no provider credential. Rich 15.0.0 is a direct dependency and was already in the project lock through OpenMinion. The terminal driver uses Python's curses support. Run `focuswitness tui --plain` for a text dashboard or use the existing CLI commands for scripted and JSON output.

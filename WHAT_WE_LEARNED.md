@@ -41,3 +41,8 @@ The instrumented matched follow-up observed invalid JSON and a `MAX_TOKENS` fini
 The deterministic baseline led both comparisons. Original-layout correct dispositions were A 4/6, B 1/6 and C 0/6 in the original run. Reliability v2 reached A 6/6, B 4/6 and C 4/6 on the six previously exposed cases. C used 28 requests versus six for B. C returned the required ambiguity abstention while B ended inconclusive. C's two misses followed HTTP 503. Both B misses followed HTTP 200. A third 503 arrived after a grounded plan that the independent verifier certified. Both runs recorded zero false witnesses. [Original comparison](docs/EVALUATION.md#held-out-results) · [Reliability v2 accounting and failed cases](evidence/phase-12/reliability-recovery.md#reliability-v2-results-and-gate)
 
 **Attribution and recommendation.** Use the deterministic verifier to audit every claim, and publish request starts, response status, result correctness and certification independently. The observed differences include provider availability and recovery effects. The exposed cohort, single repetitions and missing receipts in the original run limit inference about generalization, interactive superiority or production reliability. A future quality claim needs a new frozen cohort, repeated draws and separately reported operational failures.
+
+
+## Upstream status
+
+The signature and compaction probes are reproducible integration observations on OpenMinion 0.1.26. The [upstream triage](evidence/phase-13/README.md#upstream-triage) lists related discussions and the source comparison. FocusWitness has no acknowledged upstream issue or submitted fix PR for these findings. The [tested API matrix](BUILDING_BLOCKS_TESTED.md) links the individual reproduction commands and evidence modes.

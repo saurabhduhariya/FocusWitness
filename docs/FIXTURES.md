@@ -9,6 +9,8 @@ Updated December 13, 2026 (IST). Covers **Phase 3 Step 3.1** (`Author fixture fa
 - **CSP compatibility**: Each compiled root consists solely of three regular static files (`app.js`, `index.html`, `styles.css`), verified by `focuswitness.config.resolve_build_ref` and served in tests under `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'`.
 - **Phase 1 retained probe assets**: [bookings.html](../fixtures/dev/probe/bookings.html), [focus_candidate.html](../fixtures/dev/probe/focus_candidate.html), and [focus_reference.html](../fixtures/dev/probe/focus_reference.html) remain untouched to preserve Step 1.2 and Step 1.3 baseline evidence.
 
+The installed booking and reordered fixtures provide the key-free judge reproduction. See the [judge card](JUDGE_SETUP.md) for packaged replay and the [Phase 12 evaluation](EVALUATION.md) for the later frozen corpus v2. The manually authored [Team Access Management scenario](../evidence/phase-16/team-permissions.md) is distinct from both fixture sets.
+
 ## Shared UI semantics
 
 - Initial load places `document.activeElement` on `document.body` with all `<dialog>` elements closed.

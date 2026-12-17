@@ -10,7 +10,7 @@ Groq GPT-OSS 120B is the selected live model. The [secret-free profile](../../ex
 
 | Component | Observed result |
 |---|---|
-| Host | Garuda Linux (Arch-based), x86-64, workspace at `/home/saurabh/Documents/FocusWitness`. Fish 4.9.3 is the account shell. The command runner used Bash. |
+| Host | Garuda Linux (Arch-based), x86-64, workspace at the checkout root. Fish 4.9.3 is the account shell. The command runner used Bash. |
 | Interpreter | CPython 3.14.10 system default, existing user-local 3.12.13, managed 3.11.18 installed under `.uv-python`. The project uses an editable install in `.venv`. |
 | Package manager | Existing uv 0.13.14, PyPI, hash-based `uv.lock`, setuptools 80.9.0 and wheel 0.45.1 pinned for isolated builds. 50 distributions installed including FocusWitness. |
 | Essential runtime | OpenMinion 0.1.26, Playwright 1.66.0, Pydantic 2.14.4. FocusWitness metadata version 0.0.0. |

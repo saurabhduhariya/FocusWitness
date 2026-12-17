@@ -1,6 +1,6 @@
-# Planning index
+# Historical planning index
 
-Original research files are preserved byte for byte. The active implementation plan and its work orders incorporate the operator's Groq model selection. The master plan and research files share this directory. The work orders and specifications are nested under `planning/` so their existing relative references resolve.
+The original plans and research document how FocusWitness was developed. They include early Groq-first instructions and proposed features. For current behavior and the qualified Gemini setup, use the [application overview](../../README.md), [judge installation card](../JUDGE_SETUP.md) and [implemented architecture](../ARCHITECTURE.md). Work orders and specifications remain under `planning/` so the historical references resolve.
 
 | Read | Contents |
 |---|---|

@@ -4,7 +4,7 @@ Phase 12 compares regression authoring on corpus v2. The hosted profile is Gemin
 
 ## Reliability v2 follow-up
 
-**GO for Phase 13.** The follow-up used the six previously exposed cases, one repetition per model arm, both deterministic layouts and seed 18. All 24 scheduled attempts produced terminal rows and valid seals, including the four unsuccessful outcomes. Zero attempts remain unrun. Independent audit reproduced the oracle scores and all seven original-layout witnesses passed unchanged on the reordered pairs. These results measure reliability on known cases. Generalization to unseen cases requires a new frozen holdout. [Reliability report](../evidence/phase-12/reliability-recovery.md#reliability-v2-results-and-gate)
+**GO for Phase 13.** The follow-up used the six previously exposed cases, one repetition per model arm, both deterministic layouts and seed 18. All 24 scheduled attempts produced terminal rows and valid seals, including the four unsuccessful outcomes. Twenty of 24 matched the recorded oracle, zero attempts remain unrun, and none of the 12 negative attempts produced a false witness. Independent audit reproduced the oracle scores and all seven original-layout witnesses passed unchanged on the reordered pairs. These results measure reliability on known cases. Generalization to unseen cases requires a new frozen holdout. [Reliability report](../evidence/phase-12/reliability-recovery.md#reliability-v2-results-and-gate)
 
 | Original-layout metric | A · Deterministic | B · One-shot Gemini | C · Interactive Gemini |
 |---|---:|---:|---:|
@@ -26,7 +26,7 @@ Each arrow shows the original run followed by v2. Arm A also improved from 5/6 t
 | Observed thinking tokens | 0 | 0 |
 | Ledger wall time | 26 min 36 s | 15 min 44 s |
 
-In v2, B used 6 requests and C used 28. The 31 metered responses account for 89,452 tokens. The three HTTP 503 responses carry no token usage. The 16-second request interval and cooldown held, and v2 recorded zero HTTP 429s, transport timeouts or interrupted attempts. Median end-to-end times on the original layout were 22.25 s for A, 16.85 s for B and 87.46 s for C, with six measured attempts per arm. Provider availability remains a limitation on the observed comparison. The failed rows remain in the denominators. [Request accounting and timings](../evidence/phase-12/reliability-recovery.md#reliability-v2-results-and-gate)
+In v2, B used 6 requests and C used 28. The 31 metered responses account for 89,452 tokens. The observed project had billing disabled. The token totals describe measured usage, without estimating a paid bill. The three HTTP 503 responses carry no token usage. The 16-second request interval and cooldown held, and v2 recorded zero HTTP 429s, transport timeouts or interrupted attempts. Median end-to-end times on the original layout were 22.25 s for A, 16.85 s for B and 87.46 s for C, with six measured attempts per arm. Provider availability remains a limitation on the observed comparison. The failed rows remain in the denominators. [Request accounting and timings](../evidence/phase-12/reliability-recovery.md#reliability-v2-results-and-gate)
 
 ## Held-out results
 
@@ -93,36 +93,30 @@ The estimates use one B request at roughly 2,500 input and 200 output-plus-think
 
 The single-day plan reserved up to 54 remaining daily requests, with at least 4 RPM and roughly 20,000 input TPM at the chosen pacing. The operator reported a 20 RPM limit and authorized only the billing-disabled project. The planning allowance was roughly 122,000 estimated tokens plus headroom for up to 54 requests. Around 270,000 total tokens allows for 4,200 input tokens per request plus the output cap. The full design would require up to 162 remaining daily requests at the same pacing. [Gemini API limits](https://ai.google.dev/gemini-api/docs/rate-limits) · [Gemini Flash-Lite pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite)
 
-## Reproduction
+## Reproduce from frozen receipts
 
-The commands below record how the development benchmark and prospective schedule were prepared. To verify the live results, use the archived schedule and receipts described in the evidence report. The locked runtime, local Chromium and validated export-only interpreter were used for execution. [Recorded evidence and reproduction](../evidence/phase-12/README.md)
-
-```bash
-export PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright"
-export FOCUSWITNESS_EXPORT_PYTHON=/tmp/focuswitness-step81-export/bin/python
-
-env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY \
-  .venv/bin/focuswitness evaluate --manifest cases/dev/manifest.json \
-    --profile examples/gemini.json --repetitions 1 --seed 17 --mock --out /tmp/focuswitness-phase12-dev
-
-.venv/bin/focuswitness evaluate --summarize /tmp/focuswitness-phase12-dev
-
-.venv/bin/focuswitness evaluate --manifest cases/heldout/manifest.json \
-  --profile examples/gemini.json --repetitions 1 --seed 17 --plan-only \
-  --out evidence/phase-12/heldout-r1
-```
-
-After separate authorization and with the existing free-tier `GEMINI_API_KEY` available to the command, run the frozen schedule exactly once. Use the same resume command only for remaining unstarted attempts. Summarization can be run with provider keys unset.
+The read-only reconstruction uses the existing ledgers and archived runs. It performs no browser authoring and no provider requests. Use the [locked judge environment](JUDGE_SETUP.md) and run from the repository root. The local Python and console paths below refer to the editable environment created in the judge card.
 
 ```bash
-env -u GROQ_API_KEY -u OPENAI_API_KEY \
-  PLAYWRIGHT_BROWSERS_PATH="$PWD/.ms-playwright" \
-  FOCUSWITNESS_EXPORT_PYTHON=/tmp/focuswitness-step81-export/bin/python \
-  .venv/bin/focuswitness evaluate --resume evidence/phase-12/heldout-r1 \
-    --profile examples/gemini.json --live
-
-env -u GEMINI_API_KEY -u GROQ_API_KEY -u OPENAI_API_KEY \
-  .venv/bin/focuswitness evaluate --summarize evidence/phase-12/heldout-r1
+python="$release/editable/bin/python"
+app="$release/editable/bin/focuswitness"
+for variant in heldout-r1 reliability-v2; do
+    record="evidence/phase-12/$variant"
+    snapshot=$(mktemp -d)
+    cp "$record/protocol.json" "$record/attempts.jsonl" "$snapshot/"
+    "$python" -m zipfile -e "$record/runs.zip" "$snapshot"
+    "$app" evaluate --summarize "$snapshot"
+    "$python" evidence/phase-12/audit.py "$snapshot" "$snapshot/summary.json" \
+        >"$snapshot/audit.json"
+    for output in summary.json summary.md audit.json; do
+        cmp "$snapshot/$output" "$record/$output" || exit 1
+    done
+    if [ "$variant" = reliability-v2 ]; then
+        "$python" evidence/phase-12/reliability-operations.py "$snapshot" \
+            >"$snapshot/operations.json"
+        cmp "$snapshot/operations.json" "$record/operations.json" || exit 1
+    fi
+done
 ```
 
-The summary separates the original layout comparison from A's reordered authoring control. It reports positive recall, false negatives, false witnesses, target accuracy, correct negative dispositions, paired discrimination, export and reorder yield, costs, latency, provider failures, and coverage. An unavailable observation or usage count remains visible. Development mock scores exercise the software and provide no model performance evidence.
+The [original evidence](../evidence/phase-12/README.md) and [reliability recovery](../evidence/phase-12/reliability-recovery.md) preserve the original protocols, failed attempts and execution commands. The [manually authored Team Access Management witness](../evidence/phase-16/team-permissions.md) is a separate live example, outside the frozen denominators.
