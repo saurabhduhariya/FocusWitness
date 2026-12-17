@@ -1,0 +1,143 @@
+name: Offline distribution CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  distribution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure isolated runner paths
+        run: |
+          printf 'RELEASE_DIR=%s\nPLAYWRIGHT_BROWSERS_PATH=%s\nFOCUSWITNESS_EXPORT_PYTHON=%s\n' \
+              "$RUNNER_TEMP/focuswitness" "$RUNNER_TEMP/focuswitness/chromium" \
+              "$RUNNER_TEMP/focuswitness/export/bin/python" >> "$GITHUB_ENV"
+
+      - name: Acquire pinned uv and CPython and install hashed locks
+        run: |
+          mkdir -p "$RELEASE_DIR"
+          archive=uv-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSL --retry 2 "https://github.com/astral-sh/uv/releases/download/0.13.14/$archive" \
+              -o "$RELEASE_DIR/$archive"
+          (cd "$RELEASE_DIR" && printf '%s  %s\n' \
+              7102a7a85acbd33cd847451ead0b1e955ce28029e17ddb6bcc2bbc35f8fa2595 "$archive" \
+              | sha256sum -c && tar -xzf "$archive")
+          uv="$RELEASE_DIR/uv-x86_64-unknown-linux-gnu/uv"
+          export UV_PYTHON_INSTALL_DIR="$RELEASE_DIR/python" UV_CACHE_DIR="$RELEASE_DIR/cache"
+          "$uv" python install --no-bin 3.11.18
+          python=$("$uv" python find --managed-python 3.11.18)
+          test "$(uname -m)" = x86_64
+          test "$("$python" --version)" = 'Python 3.11.18'
+          "$uv" lock --check --offline
+          "$uv" export --offline --locked --group build --no-emit-project --no-header \
+              --output-file "$RELEASE_DIR/requirements.lock" >/dev/null
+          cmp requirements.lock "$RELEASE_DIR/requirements.lock"
+          for name in editable wheel export; do
+              "$uv" venv --no-project --python "$python" "$RELEASE_DIR/$name"
+          done
+          for name in editable wheel; do
+              "$uv" pip sync --python "$RELEASE_DIR/$name/bin/python" --require-hashes \
+                  --only-binary :all: requirements.lock
+          done
+          "$uv" pip sync --python "$FOCUSWITNESS_EXPORT_PYTHON" --require-hashes \
+              --only-binary :all: requirements-export.lock
+          "$uv" pip install --offline --python "$RELEASE_DIR/editable/bin/python" \
+              --no-build-isolation --no-deps --editable .
+          "$uv" build --offline --wheel --no-build-isolation \
+              --python "$RELEASE_DIR/editable/bin/python" --out-dir "$RELEASE_DIR/dist"
+          wheel=("$RELEASE_DIR"/dist/*.whl)
+          test "${#wheel[@]}" -eq 1
+          "$uv" pip install --offline --python "$RELEASE_DIR/wheel/bin/python" --no-deps "${wheel[0]}"
+          for name in editable wheel export; do
+              "$uv" pip check --offline --python "$RELEASE_DIR/$name/bin/python"
+          done
+          {
+              printf 'Commit %s\n' "$(git rev-parse HEAD)"
+              (. /etc/os-release && printf 'Runner %s %s\n' "$PRETTY_NAME" "$(uname -m)")
+              "$uv" --version
+              "$python" --version
+              printf 'Published uv checksum verified. Fresh Python acquisition and three locked installs passed.\n'
+          } > "$RELEASE_DIR/verification.txt"
+
+      - name: Install Chromium and Ubuntu libraries
+        run: |
+          "$RELEASE_DIR/editable/bin/python" -m playwright install --with-deps --only-shell chromium
+          browser="$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1259/chrome-headless-shell-linux64/chrome-headless-shell"
+          test -x "$browser"
+          "$browser" --version >> "$RELEASE_DIR/verification.txt"
+          restriction=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [[ -r "$restriction" && "$(cat "$restriction")" == 1 ]]; then
+              sudo apparmor_parser --replace --skip-cache <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile focuswitness-chromium "$browser" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          fi
+
+      - name: Run Ruff and the full offline suite
+        run: |
+          editable="$RELEASE_DIR/editable/bin"
+          "$editable/ruff" check .
+          "$editable/ruff" format --check .
+          printf 'Ruff lint and format passed.\n' >> "$RELEASE_DIR/verification.txt"
+          mkdir -p "$RELEASE_DIR/home"
+          rc=0
+          env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$RELEASE_DIR/home" \
+              PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
+              FOCUSWITNESS_EXPORT_PYTHON="$FOCUSWITNESS_EXPORT_PYTHON" \
+              PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$editable/python" -m pytest -q \
+              --strict-markers --tb=no --show-capture=no -m 'not live_model' \
+              --junitxml="$RELEASE_DIR/offline.xml" || rc=$?
+          "$editable/python" - "$RELEASE_DIR/offline.xml" <<'PY' | tee -a "$RELEASE_DIR/verification.txt"
+          import sys
+          from xml.etree import ElementTree
+
+          suite = ElementTree.parse(sys.argv[1]).getroot().find("testsuite")
+          counts = {key: int(suite.attrib[key]) for key in ("tests", "failures", "errors", "skipped")}
+          print("Offline JUnit | " + " | ".join(f"{name} {count}" for name, count in counts.items()))
+          if counts["tests"] < 1 or any(counts[key] for key in ("failures", "errors", "skipped")):
+              sys.exit(1)
+          PY
+          test "$rc" -eq 0
+
+      - name: Verify installed entry points and detached regression
+        run: |
+          wheel=("$RELEASE_DIR"/dist/*.whl)
+          for name in editable wheel; do
+              flags=()
+              if [[ "$name" == wheel ]]; then
+                  flags=(--wheel "${wheel[0]}")
+              fi
+              printf '\n%s install\n' "$name" | tee -a "$RELEASE_DIR/verification.txt"
+              "$RELEASE_DIR/$name/bin/python" -I scripts/check_distribution.py \
+                  --export-python "$FOCUSWITNESS_EXPORT_PYTHON" "${flags[@]}" \
+                  > "$RELEASE_DIR/$name-smoke.log"
+              cat "$RELEASE_DIR/$name-smoke.log" | tee -a "$RELEASE_DIR/verification.txt"
+          done
+
+      - name: Write job summary
+        if: always()
+        run: |
+          if [[ -s "$RELEASE_DIR/verification.txt" ]]; then
+              {
+                  printf '## Offline distribution verification\n\n```text\n'
+                  cat "$RELEASE_DIR/verification.txt"
+                  printf '\x60\x60\x60\n'
+              } >> "$GITHUB_STEP_SUMMARY"
+          fi
