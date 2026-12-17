@@ -239,10 +239,11 @@ def test_rendered_file_uses_dynamic_keyboard_and_preserves_guards(
     test_path = tmp_path / "test_focus.py"
     test_path.write_bytes(render(intent, replay))
     build = snapshot(ROOT / "fixtures" / fixture, build_id="smoke", project_root=ROOT)
+    browsers = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", str(ROOT / ".ms-playwright"))
     with SnapshotHttpServer(build) as server:
         env = {
             "PATH": os.environ["PATH"],
-            "PLAYWRIGHT_BROWSERS_PATH": str(ROOT / ".ms-playwright"),
+            "PLAYWRIGHT_BROWSERS_PATH": "0" if browsers == "0" else str(Path(browsers).absolute()),
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
             "FOCUSWITNESS_BASE_URL": server.entry_url,
         }
