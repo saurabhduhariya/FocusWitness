@@ -6,6 +6,8 @@ FocusWitness is an OpenMinion-powered keyboard accessibility regression testing 
 
 ![Python 3.11](https://img.shields.io/badge/Python-3.11-356d9c) ![OpenMinion 0.1.26](https://img.shields.io/badge/OpenMinion-0.1.26-6550a3) [![MIT license](https://img.shields.io/badge/license-MIT-31735b)](LICENSE) [![Qualified version 0.1.0rc1](https://img.shields.io/badge/qualified-0.1.0rc1-31735b)](RELEASE.md)
 
+**[Watch Demo · 4:54](https://youtu.be/L_Ph8JUyNQ0)**
+
 ![Bundled synthetic booking recording with a WITNESSED verdict. The candidate returns focus to Alpha's Edit button and the reference returns it to Delta's Edit button.](docs/assets/booking-comparison.png)
 
 ## Contents
@@ -61,7 +63,7 @@ Use the CLI or terminal workspace to review observations, compare traces, verify
 
 *The live pipeline shows the guarded Finance opener and the start of verification. In the completed run, Escape moved focus to Engineering on the candidate and returned it to Finance on the reference.*
 
-The final video is pending Phase 17. [Four-minute demo storyboard](docs/DEMO.md)
+The team-permissions investigation used Gemini through OpenMinion. The bundled booking recording is a synthetic example. Both workflows use independent browser replay and detached pytest certification. [Demo and reproduction guide](docs/DEMO.md)
 
 ## System architecture
 
@@ -116,7 +118,7 @@ The Gemini adapter keeps native function parts and thought signatures in memory,
 
 The qualified target is **Ubuntu 24.04 LTS, Linux x86-64, CPython 3.11.18**. Use an unprivileged session with Chromium sandbox support. Playwright installs the Ubuntu browser libraries with `--with-deps`, which may prompt for sudo. If AppArmor blocks user namespaces, have an administrator permit them for the installed browser executable. The first install needs internet access for source, dependencies and the browser. The key-free checks can then run locally.
 
-Clone with GitHub access and run the following Bash commands from the checkout. They use the same hashed locks and editable install as the [checksum-pinned judge setup](docs/JUDGE_SETUP.md), which also covers uv acquisition, wheel installation and cache reuse.
+Clone the public repository and run the following Bash commands from the checkout. They use the same hashed locks and editable install as the [checksum-pinned judge setup](docs/JUDGE_SETUP.md), which also covers uv acquisition, wheel installation and cache reuse.
 
 ```bash
 git clone https://github.com/saurabhduhariya/FocusWitness.git
@@ -312,7 +314,7 @@ FocusWitness covers same-document modal focus restoration in reviewed local stat
 
 | Reader | Starting point |
 | --- | --- |
-| Judges | [Setup](docs/JUDGE_SETUP.md) · [Demo storyboard](docs/DEMO.md) · [Release](RELEASE.md) |
+| Judges | [Setup](docs/JUDGE_SETUP.md) · [Demo](docs/DEMO.md) · [Release](RELEASE.md) |
 | Operators | [Terminal guide](docs/TUI.md) · [Security](SECURITY.md) · [Status](STATUS.md) |
 | Contributors | [Architecture](docs/ARCHITECTURE.md) · [Fixtures](docs/FIXTURES.md) · [Contributor instructions](AGENTS.md) |
 | SDK maintainers | [Building blocks](BUILDING_BLOCKS_TESTED.md) · [Engineering findings](WHAT_WE_LEARNED.md) |

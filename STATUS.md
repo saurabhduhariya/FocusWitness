@@ -1,6 +1,6 @@
 # FocusWitness status
 
-**Version 0.1.0rc1 · Release candidate · December 17, 2026**
+**Version 0.1.0rc1 · Release candidate · December 18, 2026**
 
 FocusWitness supports one keyboard accessibility contract for reviewed, authorized local static builds: dismiss a same-document modal and verify focus return to the confirmed opener or an explicitly approved alternative. The terminal workspace and CLI support live investigation, evidence inspection, independent offline replay, and approved export of a detached Playwright pytest test.
 
@@ -15,4 +15,4 @@ FocusWitness supports one keyboard accessibility contract for reviewed, authoriz
 
 The successful manual Team Access Management example is separate from the evaluation. Earlier provider-outage attempts remain in the evidence. [Manual scenario](evidence/phase-16/team-permissions.md) · [Evaluation](docs/EVALUATION.md) · [OpenMinion findings](WHAT_WE_LEARNED.md)
 
-Tag creation, public source visibility, final video and submissions are operator-controlled release actions. See the [release identity](RELEASE.md) and [qualification receipt](evidence/phase-16/step-16.2.md) for the exact tested source and their status.
+The [public repository](https://github.com/saurabhduhariya/FocusWitness) and [4:54 demonstration](https://youtu.be/L_Ph8JUyNQ0) are available without signing in. See the [release identity](RELEASE.md) and [Phase 16 qualification receipt](evidence/phase-16/step-16.2.md) for version and historical qualification details.

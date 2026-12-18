@@ -128,3 +128,5 @@ The judge path now separates the bundled synthetic booking recording, fresh dete
 ## Phase 16 presentation follow-up
 
 Keep the private development history and the frozen evidence intact. Use the archived booking comparison as the README hero and identify the genuine Team Access Management pipeline separately. Include the original static Team Access Management builds after matching their tree hashes to the saved run. The case paths are now usable from the checkout and remain outside the frozen corpus. Record the privacy trade-off before any public-source decision. [Presentation receipt](../evidence/phase-16/presentation-polish.md)
+
+- Phase 17 uses the operator’s final video and the existing offline CI workflow for exact-commit qualification. The frozen evaluation and previous qualification receipts retain their original results. Registry links are YAML comments to preserve the live per-app field schema. Community PR opening and DoraHacks submission are reserved for operator approval and action.

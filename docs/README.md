@@ -2,7 +2,7 @@
 
 | Reader | Documents |
 | --- | --- |
-| Judges | [Project overview](../README.md), [installation and key-free reproduction](JUDGE_SETUP.md), [demo storyboard](DEMO.md), [release identity](../RELEASE.md) |
+| Judges | [Project overview](../README.md), [installation and key-free reproduction](JUDGE_SETUP.md), [demo and reproduction](DEMO.md), [release identity](../RELEASE.md) |
 | Operators | [Terminal workspace](TUI.md), [security and privacy](../SECURITY.md), [supported scope and status](../STATUS.md) |
 | Contributors | [Contributor instructions](../AGENTS.md), [implemented architecture](ARCHITECTURE.md), [fixtures](FIXTURES.md), [requirements](REQUIREMENTS.md), [acceptance criteria](ACCEPTANCE_CRITERIA.md), [test matrix](TEST_MATRIX.md) |
 | SDK maintainers | [Building blocks tested](../BUILDING_BLOCKS_TESTED.md), [engineering observations](../WHAT_WE_LEARNED.md), [probe evidence](../evidence/phase-13/README.md) |
